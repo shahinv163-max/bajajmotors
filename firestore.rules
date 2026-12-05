@@ -1,0 +1,24 @@
+// ⚠️ এটি একটি টেমপ্লেট — Firestore চালু করার পর, Admin Login (Firebase Auth) যুক্ত করে তারপর ডিপ্লয় করুন।
+// অ্যাডমিন = Firebase Authentication ইউজার, যার custom claim: admin = true।
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAdmin() { return request.auth != null && request.auth.token.admin == true; }
+
+    // সবাই দেখতে পারবে, শুধু অ্যাডমিন বদলাতে পারবে
+    match /bikes/{id}   { allow read: if true; allow write: if isAdmin(); }
+    match /parts/{id}   { allow read: if true; allow write: if isAdmin(); }
+    match /camps/{id}   { allow read: if true; allow write: if isAdmin(); }
+    match /banners/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /reviews/{id} { allow read: if true; allow write: if isAdmin(); }
+
+    // সাইটের সেটিংস (বিকাশ নাম্বার, ঠিকানা ইত্যাদি) — সবাই পড়তে পারে।
+    // ⚠️ বর্তমানে এই ডকুমেন্টে অ্যাডমিন পাসওয়ার্ডের hash আছে; Firebase Auth দিয়ে লগইন করালে সেটা মুছে ফেলুন।
+    match /settings/{id} { allow read: if true; allow write: if isAdmin(); }
+
+    // গ্রাহক শুধু পাঠাতে (create) পারবে; পড়া/বদলানো/মোছা শুধু অ্যাডমিন
+    match /bookings/{id}  { allow create: if true; allow read, update, delete: if isAdmin(); }
+    match /inquiries/{id} { allow create: if true; allow read, update, delete: if isAdmin(); }
+    match /revq/{id}      { allow create: if true; allow read, update, delete: if isAdmin(); }
+  }
+}
