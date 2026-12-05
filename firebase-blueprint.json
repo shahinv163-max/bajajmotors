@@ -1,0 +1,245 @@
+{
+  "entities": {
+    "Bike": {
+      "title": "Bike",
+      "description": "Motorcycle listing in the showroom catalog",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "model": { "type": "string", "maxLength": 120 },
+        "brand": { "type": "string", "maxLength": 120 },
+        "price": { "type": "number" },
+        "cc": { "type": "string", "maxLength": 40 },
+        "mileage": { "type": "string", "maxLength": 40 },
+        "color": { "type": "string", "maxLength": 80 },
+        "features": { "type": "string", "maxLength": 4000 },
+        "stock": { "type": "string", "enum": ["yes", "no"] },
+        "hl": { "type": "string", "maxLength": 2 },
+        "image": { "type": "string", "maxLength": 350000 },
+        "gallery": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "model", "price", "stock"]
+    },
+    "Part": {
+      "title": "Part",
+      "description": "Spare part item in inventory",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 150 },
+        "code": { "type": "string", "maxLength": 80 },
+        "model": { "type": "string", "maxLength": 150 },
+        "price": { "type": "number" },
+        "stock": { "type": "string", "enum": ["yes", "no"] },
+        "desc": { "type": "string", "maxLength": 4000 },
+        "image": { "type": "string", "maxLength": 350000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "model", "price", "stock"]
+    },
+    "Camp": {
+      "title": "Camp",
+      "description": "Motorcycle service camp event",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 200 },
+        "date": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 250 },
+        "note": { "type": "string", "maxLength": 4000 },
+        "banner": { "type": "string", "maxLength": 350000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "date", "location"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Promotional slider banner on the storefront",
+      "type": "object",
+      "properties": {
+        "image": { "type": "string", "maxLength": 350000 },
+        "title": { "type": "string", "maxLength": 160 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "bikeId": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["image", "active", "createdAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Customer bike, spare part, or service booking with optional payment details",
+      "type": "object",
+      "properties": {
+        "no": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["bike", "part", "service"] },
+        "name": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "address": { "type": "string", "maxLength": 400 },
+        "note": { "type": "string", "maxLength": 1000 },
+        "bikeId": { "type": "string", "maxLength": 128 },
+        "bikeName": { "type": "string", "maxLength": 200 },
+        "price": { "type": "number" },
+        "trx": { "type": "string", "maxLength": 64 },
+        "sender": { "type": "string", "maxLength": 30 },
+        "paid": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "cancelled"] },
+        "chassis": { "type": "string", "maxLength": 80 },
+        "engine": { "type": "string", "maxLength": 80 },
+        "color": { "type": "string", "maxLength": 80 },
+        "dnote": { "type": "string", "maxLength": 500 },
+        "challanAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["type", "name", "phone", "bikeName", "status", "createdAt"]
+    },
+    "BookingStatus": {
+      "title": "BookingStatus",
+      "description": "Publicly queryable booking status document keyed by booking number without PII",
+      "type": "object",
+      "properties": {
+        "no": { "type": "string", "maxLength": 32 },
+        "bikeName": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["no", "bikeName", "status", "createdAt"]
+    },
+    "UsedTrx": {
+      "title": "UsedTrx",
+      "description": "Payment TrxID registry to prevent duplicate transaction IDs without exposing bookings",
+      "type": "object",
+      "properties": {
+        "trx": { "type": "string", "maxLength": 64 },
+        "bookingNo": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["trx", "bookingNo", "createdAt"]
+    },
+    "Inquiry": {
+      "title": "Inquiry",
+      "description": "Customer inquiry or test ride request",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "msg": { "type": "string", "maxLength": 2000 },
+        "read": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["new", "processing", "complete", "close"] },
+        "date": { "type": "string", "maxLength": 40 },
+        "comment": { "type": "string", "maxLength": 2000 },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "phone", "msg", "read", "status", "createdAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Approved customer review displayed on storefront",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 60 },
+        "text": { "type": "string", "maxLength": 600 },
+        "rating": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "text", "rating", "createdAt"]
+    },
+    "Settings": {
+      "title": "Settings",
+      "description": "Showroom configuration, contact details, EMI settings, ticker, and BRTA document data",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "tagline": { "type": "string", "maxLength": 250 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "whatsapp": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 300 },
+        "hours": { "type": "string", "maxLength": 200 },
+        "badge": { "type": "string", "maxLength": 120 },
+        "bkash": { "type": "string", "maxLength": 40 },
+        "bkashType": { "type": "string", "maxLength": 80 },
+        "facebook": { "type": "string", "maxLength": 300 },
+        "youtube": { "type": "string", "maxLength": 300 },
+        "instagram": { "type": "string", "maxLength": 300 },
+        "tiktok": { "type": "string", "maxLength": 300 },
+        "serviceInfo": { "type": "string", "maxLength": 5000 },
+        "warrantyInfo": { "type": "string", "maxLength": 5000 },
+        "logo": { "type": "string", "maxLength": 350000 },
+        "brta": { "type": "object" },
+        "ticker": { "type": "string", "maxLength": 1000 },
+        "tickerSpeed": { "type": "string", "enum": ["s", "m", "f"] },
+        "emiOn": { "type": "string", "enum": ["0", "1"] },
+        "crMax": { "type": "number" },
+        "crMonths": { "type": "number" },
+        "crRate": { "type": "number" },
+        "crFree": { "type": "number" },
+        "emiNote": { "type": "string", "maxLength": 1000 },
+        "trOn": { "type": "string", "enum": ["0", "1"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Authorized admin UID document",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["admin"] },
+        "email": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/bikes/{bikeId}": {
+      "schema": { "$ref": "#/entities/Bike" },
+      "description": "Publicly readable motorcycle inventory, writable by admins"
+    },
+    "/parts/{partId}": {
+      "schema": { "$ref": "#/entities/Part" },
+      "description": "Publicly readable spare parts inventory, writable by admins"
+    },
+    "/camps/{campId}": {
+      "schema": { "$ref": "#/entities/Camp" },
+      "description": "Publicly readable service camps, writable by admins"
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Publicly readable promotional banners, writable by admins"
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Customer bookings (public create with pending status, admin-only read/update/delete)"
+    },
+    "/booking_status/{bookingNo}": {
+      "schema": { "$ref": "#/entities/BookingStatus" },
+      "description": "Non-PII booking status lookup by booking number"
+    },
+    "/used_trx/{trxId}": {
+      "schema": { "$ref": "#/entities/UsedTrx" },
+      "description": "Unique TrxID lookup to block duplicate bKash TrxID submissions"
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": { "$ref": "#/entities/Inquiry" },
+      "description": "Customer inquiries and test ride requests (public create, admin-only read/update/delete)"
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Approved public customer reviews, writable by admins"
+    },
+    "/revq/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Pending customer review queue (public create, admin-only read/update/delete)"
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/Settings" },
+      "description": "Showroom configuration document (main)"
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Admin role registry keyed by Firebase Auth UID"
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "মোটরসাইকেল শোরুম",
+  "description": "মোটরসাইকেল শোরুম - নতুন বাইক, স্পেয়ার পার্টস, সার্ভিসিং, BRTA ডকুমেন্ট ও অনলাইন বুকিং।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

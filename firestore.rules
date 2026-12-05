@@ -1,0 +1,333 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isAdmin() {
+      return isSignedIn() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        (request.auth.token.email == 'shahinv163@gmail.com' && request.auth.token.email_verified == true)
+      );
+    }
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+    function isOptNum(data, key, minVal, maxVal) {
+      return !(key in data) || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+    function isOptTimestamp(data, key) {
+      return !(key in data) || data[key] is timestamp;
+    }
+
+    // ---------- Validation Blueprints ----------
+    function isValidBike(data) {
+      return data.keys().hasAll(['name', 'model', 'price', 'stock']) &&
+        data.keys().hasOnly([
+          'name', 'model', 'brand', 'price', 'cc', 'mileage', 'color',
+          'features', 'stock', 'hl', 'image', 'gallery', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.model is string && data.model.size() >= 1 && data.model.size() <= 120 &&
+        isOptStr(data, 'brand', 120) &&
+        data.price is number && data.price >= 0 && data.price <= 100000000 &&
+        isOptStr(data, 'cc', 40) &&
+        isOptStr(data, 'mileage', 40) &&
+        isOptStr(data, 'color', 80) &&
+        isOptStr(data, 'features', 4000) &&
+        data.stock in ['yes', 'no'] &&
+        isOptStr(data, 'hl', 2) &&
+        isOptStr(data, 'image', 350000) &&
+        (!('gallery' in data) || (
+          data.gallery is list && data.gallery.size() <= 6 &&
+          (data.gallery.size() == 0 || (data.gallery[0] is string && data.gallery[0].size() <= 350000))
+        )) &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidPart(data) {
+      return data.keys().hasAll(['name', 'model', 'price', 'stock']) &&
+        data.keys().hasOnly(['name', 'code', 'model', 'price', 'stock', 'desc', 'image', 'updatedAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 150 &&
+        isOptStr(data, 'code', 80) &&
+        data.model is string && data.model.size() >= 1 && data.model.size() <= 150 &&
+        data.price is number && data.price >= 0 && data.price <= 100000000 &&
+        data.stock in ['yes', 'no'] &&
+        isOptStr(data, 'desc', 4000) &&
+        isOptStr(data, 'image', 350000) &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidCamp(data) {
+      return data.keys().hasAll(['title', 'date', 'location']) &&
+        data.keys().hasOnly(['title', 'date', 'location', 'note', 'banner', 'updatedAt']) &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.date is string && data.date.size() >= 1 && data.date.size() <= 40 &&
+        data.location is string && data.location.size() >= 1 && data.location.size() <= 250 &&
+        isOptStr(data, 'note', 4000) &&
+        isOptStr(data, 'banner', 350000) &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidBanner(data) {
+      return data.keys().hasAll(['image', 'active', 'createdAt']) &&
+        data.keys().hasOnly(['image', 'title', 'caption', 'bikeId', 'active', 'createdAt']) &&
+        data.image is string && data.image.size() >= 1 && data.image.size() <= 350000 &&
+        isOptStr(data, 'title', 160) &&
+        isOptStr(data, 'caption', 300) &&
+        isOptStr(data, 'bikeId', 128) &&
+        data.active is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll(['type', 'name', 'phone', 'bikeName', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'no', 'type', 'name', 'phone', 'address', 'note', 'bikeId', 'bikeName',
+          'price', 'trx', 'sender', 'paid', 'status', 'chassis', 'engine',
+          'color', 'dnote', 'challanAt', 'createdAt', 'updatedAt'
+        ]) &&
+        isOptStr(data, 'no', 32) &&
+        data.type in ['bike', 'part', 'service'] &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30 &&
+        isOptStr(data, 'address', 400) &&
+        isOptStr(data, 'note', 1000) &&
+        isOptStr(data, 'bikeId', 128) &&
+        data.bikeName is string && data.bikeName.size() >= 1 && data.bikeName.size() <= 200 &&
+        isOptNum(data, 'price', 0, 100000000) &&
+        isOptStr(data, 'trx', 64) &&
+        isOptStr(data, 'sender', 30) &&
+        isOptNum(data, 'paid', 0, 100000000) &&
+        data.status in ['pending', 'confirmed', 'cancelled'] &&
+        isOptStr(data, 'chassis', 80) &&
+        isOptStr(data, 'engine', 80) &&
+        isOptStr(data, 'color', 80) &&
+        isOptStr(data, 'dnote', 500) &&
+        isOptTimestamp(data, 'challanAt') &&
+        data.createdAt is timestamp &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidBookingStatus(data) {
+      return data.keys().hasAll(['no', 'bikeName', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['no', 'bikeName', 'status', 'createdAt', 'updatedAt']) &&
+        data.no is string && data.no.size() >= 3 && data.no.size() <= 32 &&
+        data.bikeName is string && data.bikeName.size() >= 1 && data.bikeName.size() <= 200 &&
+        data.status in ['pending', 'confirmed', 'cancelled'] &&
+        data.createdAt is timestamp &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidUsedTrx(data) {
+      return data.keys().hasAll(['trx', 'bookingNo', 'createdAt']) &&
+        data.keys().hasOnly(['trx', 'bookingNo', 'createdAt']) &&
+        data.trx is string && data.trx.size() >= 3 && data.trx.size() <= 64 &&
+        data.bookingNo is string && data.bookingNo.size() >= 3 && data.bookingNo.size() <= 32 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidInquiry(data) {
+      return data.keys().hasAll(['name', 'phone', 'msg', 'read', 'status', 'createdAt']) &&
+        data.keys().hasOnly([
+          'name', 'phone', 'msg', 'read', 'status', 'date', 'comment',
+          'history', 'createdAt', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
+        data.phone is string && data.phone.size() >= 5 && data.phone.size() <= 30 &&
+        data.msg is string && data.msg.size() >= 1 && data.msg.size() <= 2000 &&
+        data.read is bool &&
+        data.status in ['new', 'processing', 'complete', 'close'] &&
+        isOptStr(data, 'date', 40) &&
+        isOptStr(data, 'comment', 2000) &&
+        (!('history' in data) || (
+          data.history is list && data.history.size() <= 50 &&
+          (data.history.size() == 0 || data.history[0] is map)
+        )) &&
+        data.createdAt is timestamp &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['name', 'text', 'rating', 'createdAt']) &&
+        data.keys().hasOnly(['name', 'text', 'rating', 'createdAt']) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 600 &&
+        data.rating is int && data.rating >= 1 && data.rating <= 5 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasOnly([
+          'name', 'tagline', 'phone', 'whatsapp', 'address', 'hours', 'badge',
+          'bkash', 'bkashType', 'facebook', 'youtube', 'instagram', 'tiktok',
+          'serviceInfo', 'warrantyInfo', 'logo', 'brta', 'ticker', 'tickerSpeed',
+          'emiOn', 'crMax', 'crMonths', 'crRate', 'crFree', 'emiNote', 'trOn', 'updatedAt'
+        ]) &&
+        isOptStr(data, 'name', 160) &&
+        isOptStr(data, 'tagline', 250) &&
+        isOptStr(data, 'phone', 40) &&
+        isOptStr(data, 'whatsapp', 40) &&
+        isOptStr(data, 'address', 300) &&
+        isOptStr(data, 'hours', 200) &&
+        isOptStr(data, 'badge', 120) &&
+        isOptStr(data, 'bkash', 40) &&
+        isOptStr(data, 'bkashType', 80) &&
+        isOptStr(data, 'facebook', 300) &&
+        isOptStr(data, 'youtube', 300) &&
+        isOptStr(data, 'instagram', 300) &&
+        isOptStr(data, 'tiktok', 300) &&
+        isOptStr(data, 'serviceInfo', 5000) &&
+        isOptStr(data, 'warrantyInfo', 5000) &&
+        isOptStr(data, 'logo', 350000) &&
+        (!('brta' in data) || (
+          data.brta is map &&
+          data.brta.keys().hasOnly(['title', 'secs', 'note']) &&
+          isOptStr(data.brta, 'title', 200) &&
+          isOptStr(data.brta, 'note', 2000) &&
+          (!('secs' in data.brta) || (data.brta.secs is list && data.brta.secs.size() <= 30))
+        )) &&
+        isOptStr(data, 'ticker', 1000) &&
+        (!('tickerSpeed' in data) || data.tickerSpeed in ['s', 'm', 'f']) &&
+        (!('emiOn' in data) || data.emiOn in ['0', '1']) &&
+        isOptNum(data, 'crMax', 0, 100000000) &&
+        isOptNum(data, 'crMonths', 1, 60) &&
+        isOptNum(data, 'crRate', 0, 100) &&
+        isOptNum(data, 'crFree', 0, 12) &&
+        isOptStr(data, 'emiNote', 1000) &&
+        (!('trOn' in data) || data.trOn in ['0', '1']) &&
+        isOptTimestamp(data, 'updatedAt');
+    }
+
+    // ---------- Collection Rules ----------
+
+    // Startup connection test document
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // Admin UID registry (read own doc only; manage in Firebase Console)
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    // Public catalogs
+    match /bikes/{bikeId} {
+      allow get: if isValidId(bikeId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(bikeId) && isValidBike(incoming());
+      allow delete: if isAdmin() && isValidId(bikeId);
+    }
+
+    match /parts/{partId} {
+      allow get: if isValidId(partId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(partId) && isValidPart(incoming());
+      allow delete: if isAdmin() && isValidId(partId);
+    }
+
+    match /camps/{campId} {
+      allow get: if isValidId(campId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(campId) && isValidCamp(incoming());
+      allow delete: if isAdmin() && isValidId(campId);
+    }
+
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(bannerId) && isValidBanner(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(bannerId) && isValidBanner(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(bannerId);
+    }
+
+    // Bookings (PII isolated to admins; public can only create pending bookings)
+    match /bookings/{bookingId} {
+      allow get: if isAdmin() && isValidId(bookingId);
+      allow list: if isAdmin();
+      allow create: if isValidId(bookingId) && isValidBooking(incoming()) &&
+        incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        !('challanAt' in incoming()) &&
+        !('chassis' in incoming()) &&
+        !('engine' in incoming()) &&
+        !('dnote' in incoming());
+      allow update: if isAdmin() && isValidId(bookingId) && isValidBooking(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(bookingId);
+    }
+
+    // Non-PII public booking status lookup by Booking Number (no list)
+    match /booking_status/{bookingNo} {
+      allow get: if isValidId(bookingNo);
+      allow create: if isValidId(bookingNo) && isValidBookingStatus(incoming()) &&
+        incoming().no == bookingNo &&
+        ((incoming().status == 'pending' && incoming().createdAt == request.time) || isAdmin());
+      allow update: if isAdmin() && isValidId(bookingNo) && isValidBookingStatus(incoming()) &&
+        incoming().no == existing().no &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(bookingNo);
+    }
+
+    // TrxID deduplication registry (single-doc get & create only, no list)
+    match /used_trx/{trxId} {
+      allow get: if isValidId(trxId);
+      allow create: if isValidId(trxId) && isValidUsedTrx(incoming()) &&
+        incoming().trx == trxId &&
+        (incoming().createdAt == request.time || isAdmin());
+      allow update, delete: if isAdmin() && isValidId(trxId);
+    }
+
+    // Inquiries (PII isolated to admins; public can only create new unread inquiries)
+    match /inquiries/{inquiryId} {
+      allow get: if isAdmin() && isValidId(inquiryId);
+      allow list: if isAdmin();
+      allow create: if isValidId(inquiryId) && isValidInquiry(incoming()) &&
+        incoming().read == false &&
+        incoming().status == 'new' &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(inquiryId) && isValidInquiry(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(inquiryId);
+    }
+
+    // Customer Reviews (approved public, queue admin-only read)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(reviewId) && isValidReview(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(reviewId) && isValidReview(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    match /revq/{reviewId} {
+      allow get: if isAdmin() && isValidId(reviewId);
+      allow list: if isAdmin();
+      allow create: if isValidId(reviewId) && isValidReview(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(reviewId) && isValidReview(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    // Showroom Settings (public read for main doc, admin write)
+    match /settings/{settingId} {
+      allow get: if settingId == 'main';
+      allow create, update: if isAdmin() && settingId == 'main' && isValidSettings(incoming());
+      allow delete: if false;
+    }
+  }
+}
