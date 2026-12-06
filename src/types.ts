@@ -12,6 +12,7 @@ export interface Bike {
   hl?: string;
   image?: string;
   gallery?: string[];
+  order?: number;
 }
 
 export interface Part {

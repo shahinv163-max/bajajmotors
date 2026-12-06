@@ -94,7 +94,7 @@ export function Header({
               className="hlc"
               onClick={() => onOpenBike(b)}
             >
-              {b.model || b.name}
+              {b.name || b.model}
             </button>
           ))}
         </div>

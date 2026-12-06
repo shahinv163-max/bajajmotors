@@ -40,10 +40,10 @@ service cloud.firestore {
       return data.keys().hasAll(['name', 'model', 'price', 'stock']) &&
         data.keys().hasOnly([
           'name', 'model', 'brand', 'price', 'cc', 'mileage', 'color',
-          'features', 'stock', 'hl', 'image', 'gallery', 'updatedAt'
+          'features', 'stock', 'hl', 'image', 'gallery', 'order', 'updatedAt'
         ]) &&
         data.name is string && data.name.size() >= 1 && data.name.size() <= 120 &&
-        data.model is string && data.model.size() >= 1 && data.model.size() <= 120 &&
+        data.model is string && data.model.size() <= 120 &&
         isOptStr(data, 'brand', 120) &&
         data.price is number && data.price >= 0 && data.price <= 100000000 &&
         isOptStr(data, 'cc', 40) &&
@@ -53,6 +53,7 @@ service cloud.firestore {
         data.stock in ['yes', 'no'] &&
         isOptStr(data, 'hl', 2) &&
         isOptStr(data, 'image', 350000) &&
+        isOptNum(data, 'order', 0, 1000000) &&
         (!('gallery' in data) || (
           data.gallery is list && data.gallery.size() <= 6 &&
           (data.gallery.size() == 0 || (data.gallery[0] is string && data.gallery[0].size() <= 350000))

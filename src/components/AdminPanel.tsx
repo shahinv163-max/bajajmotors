@@ -17,6 +17,7 @@ import {
 import html2canvas from 'html2canvas';
 import {jsPDF} from 'jspdf';
 import {auth} from '../firebase';
+import firestoreRulesText from '../../firestore.rules?raw';
 import {
   BD0,
   BR0,
@@ -42,6 +43,7 @@ import {
   bn,
   compressImage,
   deleteItem,
+  reorderBikes,
   saveBanner,
   saveBike,
   saveBookingChallan,
@@ -49,6 +51,7 @@ import {
   savePart,
   saveReview,
   saveSettings,
+  sortBikes,
   updateBookingStatus,
   updateInquiry,
 } from '../services/showroomDb';
@@ -132,7 +135,10 @@ export function AdminPanel({
   const [bikeFeatures, setBikeFeatures] = useState('');
   const [bikeStock, setBikeStock] = useState<'yes' | 'no'>('yes');
   const [bikeHl, setBikeHl] = useState('');
+  const [bikeOrder, setBikeOrder] = useState('');
   const [bikeGallery, setBikeGallery] = useState<string[]>([]);
+  const [reordering, setReordering] = useState(false);
+  const [rulesUpdateBanner, setRulesUpdateBanner] = useState(false);
 
   // Part form state
   const [partId, setPartId] = useState('');
@@ -224,23 +230,30 @@ export function AdminPanel({
     };
   }, [printBooking]);
 
-  const bikeNames = useMemo(
-    () => [...new Set(bikes.map((b) => b.name).filter(Boolean))],
+  const allModels = useMemo(
+    () =>
+      [...new Set(bikes.map((b) => b.model).filter(Boolean))].sort((a, b) =>
+        a.localeCompare(b),
+      ),
     [bikes],
   );
 
-  const modelsForCurrentBikeName = useMemo(() => {
-    const key = bikeName.trim().toLowerCase();
+  const subNamesForModel = useMemo(() => {
+    const activeModel =
+      bikeModel && bikeModel !== '__new' ? bikeModel.trim().toLowerCase() : '';
     return [
       ...new Set(
         bikes
           .filter(
-            (b) => (b.name || '').trim().toLowerCase() === key && b.model,
+            (b) =>
+              (!activeModel ||
+                (b.model || '').trim().toLowerCase() === activeModel) &&
+              b.name,
           )
-          .map((b) => b.model),
+          .map((b) => b.name),
       ),
-    ].sort();
-  }, [bikes, bikeName]);
+    ].sort((a, b) => a.localeCompare(b));
+  }, [bikes, bikeModel]);
 
   const handleFirebaseLogin = async (e: FormEvent) => {
     e.preventDefault();
@@ -415,6 +428,7 @@ export function AdminPanel({
     setBikeFeatures('');
     setBikeStock('yes');
     setBikeHl('');
+    setBikeOrder('');
     setBikeGallery([]);
   };
 
@@ -439,43 +453,80 @@ export function AdminPanel({
     setBikeGallery(next);
   };
 
+  const isPermissionError = (err: unknown) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    return msg.includes('Missing or insufficient permissions');
+  };
+
   const handleSaveBike = async (e: FormEvent) => {
     e.preventDefault();
     const resolvedModel =
       bikeModel === '__new' ? newBikeModel.trim() : bikeModel.trim();
     if (!bikeName.trim() || !resolvedModel) {
-      onToast('মোটরসাইকেলের নাম ও মডেল দিন');
+      onToast('মডেল ও মোটরসাইকেলের নাম দিন');
       return;
     }
-    const saved = await saveBike({
-      id: bikeId || undefined,
-      name: bikeName.trim(),
-      model: resolvedModel,
-      brand: bikeBrand.trim(),
-      price: Number(bikePrice || 0),
-      cc: bikeCc.trim(),
-      mileage: bikeMileage.trim(),
-      color: bikeColor.trim(),
-      features: bikeFeatures,
-      stock: bikeStock,
-      hl: bikeHl,
-      image: bikeGallery[0] || '',
-      gallery: bikeGallery,
-    });
-    onUpdateState.setBikes((prev) => {
-      const idx = prev.findIndex((b) => b.id === saved.id);
-      if (idx >= 0) {
-        const copy = [...prev];
-        copy[idx] = saved;
-        return copy;
+
+    const parsedOrder = bikeOrder.trim()
+      ? Math.max(1, Math.round(Number(bikeOrder)))
+      : undefined;
+    const existingBike = bikeId ? bikes.find((b) => b.id === bikeId) : undefined;
+    const maxOrder = bikes.reduce((m, b) => Math.max(m, b.order || 0), 0);
+    const defaultOrder = existingBike
+      ? (existingBike.order ?? bikes.indexOf(existingBike) + 1)
+      : Math.max(maxOrder, bikes.length) + 1;
+
+    try {
+      const saved = await saveBike({
+        id: bikeId || undefined,
+        name: bikeName.trim(),
+        model: resolvedModel,
+        brand: bikeBrand.trim(),
+        price: Number(bikePrice || 0),
+        cc: bikeCc.trim(),
+        mileage: bikeMileage.trim(),
+        color: bikeColor.trim(),
+        features: bikeFeatures,
+        stock: bikeStock,
+        hl: bikeHl,
+        image: bikeGallery[0] || '',
+        gallery: bikeGallery,
+        order: parsedOrder ?? defaultOrder,
+      });
+
+      if (parsedOrder !== undefined) {
+        const others = bikes.filter((b) => b.id !== saved.id);
+        const targetIndex = Math.min(others.length, Math.max(0, parsedOrder - 1));
+        const arranged = [...others];
+        arranged.splice(targetIndex, 0, saved);
+        const reordered = await reorderBikes(arranged);
+        onUpdateState.setBikes(reordered);
+      } else {
+        onUpdateState.setBikes((prev) => {
+          const idx = prev.findIndex((b) => b.id === saved.id);
+          const next =
+            idx >= 0
+              ? prev.map((b) => (b.id === saved.id ? saved : b))
+              : [...prev, saved];
+          return sortBikes(next);
+        });
       }
-      return [...prev, saved];
-    });
-    onToast('সংরক্ষিত হয়েছে');
-    resetBikeForm();
+
+      setRulesUpdateBanner(false);
+      onToast('সংরক্ষিত হয়েছে');
+      resetBikeForm();
+    } catch (err) {
+      if (isPermissionError(err)) {
+        setRulesUpdateBanner(true);
+        onToast('Firestore Rules আপডেট করে Publish করা প্রয়োজন');
+      } else {
+        onToast('সংরক্ষণ করতে সমস্যা হয়েছে');
+      }
+    }
   };
 
   const handleEditBike = (b: Bike) => {
+    const idx = bikes.findIndex((x) => x.id === b.id);
     setBikeId(b.id);
     setBikeName(b.name || '');
     setBikeModel(b.model || '');
@@ -488,27 +539,73 @@ export function AdminPanel({
     setBikeFeatures(b.features || '');
     setBikeStock(b.stock === 'no' ? 'no' : 'yes');
     setBikeHl(b.hl === '1' ? '1' : '');
+    setBikeOrder(String(b.order ?? (idx >= 0 ? idx + 1 : '')));
     const gal =
       b.gallery && b.gallery.length > 0 ? b.gallery : b.image ? [b.image] : [];
     setBikeGallery(gal);
     window.scrollTo({top: 0, behavior: 'smooth'});
   };
 
+  const handleMoveBike = async (
+    index: number,
+    targetIndex: number,
+  ) => {
+    if (
+      reordering ||
+      index < 0 ||
+      index >= bikes.length ||
+      targetIndex < 0 ||
+      targetIndex >= bikes.length ||
+      index === targetIndex
+    ) {
+      return;
+    }
+    setReordering(true);
+    try {
+      const arranged = [...bikes];
+      const [moved] = arranged.splice(index, 1);
+      arranged.splice(targetIndex, 0, moved);
+      const updated = await reorderBikes(arranged);
+      onUpdateState.setBikes(updated);
+      setRulesUpdateBanner(false);
+      onToast('সিরিয়াল আপডেট হয়েছে');
+    } catch (err) {
+      if (isPermissionError(err)) {
+        setRulesUpdateBanner(true);
+        onToast('নতুন Firestore Rules Publish করা প্রয়োজন');
+      } else {
+        onToast('সিরিয়াল পরিবর্তন ব্যর্থ হয়েছে');
+      }
+    } finally {
+      setReordering(false);
+    }
+  };
+
   const handleToggleHighlight = async (b: Bike) => {
-    const updated = await saveBike({
-      ...b,
-      hl: b.hl === '1' ? '' : '1',
-    });
-    onUpdateState.setBikes((prev) =>
-      prev.map((x) => (x.id === updated.id ? updated : x)),
-    );
+    try {
+      const updated = await saveBike({
+        ...b,
+        hl: b.hl === '1' ? '' : '1',
+      });
+      onUpdateState.setBikes((prev) =>
+        prev.map((x) => (x.id === updated.id ? updated : x)),
+      );
+      setRulesUpdateBanner(false);
+    } catch (err) {
+      if (isPermissionError(err)) {
+        setRulesUpdateBanner(true);
+        onToast('নতুন Firestore Rules Publish করা প্রয়োজন');
+      } else {
+        onToast('আপডেট করা যায়নি');
+      }
+    }
   };
 
   const handleAddDemoBikes = async () => {
     const demoList: Array<Omit<Bike, 'id'>> = [
       {
-        name: 'Bajaj',
-        model: 'Pulsar N160',
+        name: 'Pulsar N160',
+        model: 'PULSAR',
         brand: 'Bajaj',
         price: 335000,
         cc: '164',
@@ -516,10 +613,11 @@ export function AdminPanel({
         color: 'Black',
         features: 'ডুয়াল চ্যানেল ABS\nLED হেডলাইট\nডিজিটাল মিটার',
         stock: 'yes',
+        order: 1,
       },
       {
-        name: 'Bajaj',
-        model: 'Discover 125',
+        name: 'Discover 125',
+        model: 'DISCOVER',
         brand: 'Bajaj',
         price: 178000,
         cc: '125',
@@ -527,10 +625,11 @@ export function AdminPanel({
         color: 'Red',
         features: 'ডিস্ক ব্রেক\nকম্ফোর্ট সিট',
         stock: 'yes',
+        order: 2,
       },
       {
-        name: 'Bajaj',
-        model: 'Platina 110',
+        name: 'Platina 110',
+        model: 'PLATINA',
         brand: 'Bajaj',
         price: 138000,
         cc: '115',
@@ -538,10 +637,11 @@ export function AdminPanel({
         color: 'Blue',
         features: 'কম্ফোর্ট টেক\nউচ্চ মাইলেজ',
         stock: 'yes',
+        order: 3,
       },
       {
-        name: 'Bajaj',
-        model: 'CT 100',
+        name: 'CT 100',
+        model: 'CT',
         brand: 'Bajaj',
         price: 112000,
         cc: '102',
@@ -549,14 +649,25 @@ export function AdminPanel({
         color: 'Black',
         features: 'মজবুত ফ্রেম\nকম খরচ',
         stock: 'yes',
+        order: 4,
       },
     ];
-    const savedList: Bike[] = [];
-    for (const item of demoList) {
-      savedList.push(await saveBike(item));
+    try {
+      const savedList: Bike[] = [];
+      for (const item of demoList) {
+        savedList.push(await saveBike(item));
+      }
+      onUpdateState.setBikes((prev) => sortBikes([...prev, ...savedList]));
+      setRulesUpdateBanner(false);
+      onToast('ডেমো ডাটা যোগ হয়েছে');
+    } catch (err) {
+      if (isPermissionError(err)) {
+        setRulesUpdateBanner(true);
+        onToast('নতুন Firestore Rules Publish করা প্রয়োজন');
+      } else {
+        onToast('ডেমো ডাটা যোগ করতে সমস্যা হয়েছে');
+      }
     }
-    onUpdateState.setBikes((prev) => [...prev, ...savedList]);
-    onToast('ডেমো ডাটা যোগ হয়েছে');
   };
 
   const handleConfirmDelete = async () => {
@@ -953,6 +1064,38 @@ export function AdminPanel({
         ))}
       </div>
 
+      {rulesUpdateBanner ? (
+        <div className="pn" style={{borderColor: 'var(--ac)', marginBottom: 14}}>
+          <b>⚠️ আপডেটেড Firestore Rules Publish করা প্রয়োজন</b>
+          <p className="br" style={{margin: '6px 0 10px'}}>
+            মোটরসাইকেলের সিরিয়াল (<code>order</code>) বা নতুন ফিল্ড সংরক্ষণ
+            করতে Firebase Console (<code>bjaja-motors</code>) → Firestore Database →{' '}
+            <b>Rules</b>-এ নিচের বাটন থেকে নতুন Rules কপি করে পেস্ট ও{' '}
+            <b>Publish</b> করুন।
+          </p>
+          <div className="row" style={{flexWrap: 'wrap', paddingTop: 0}}>
+            <button
+              type="button"
+              className="btn s"
+              onClick={() => {
+                navigator.clipboard
+                  ?.writeText(firestoreRulesText)
+                  .then(() => onToast('আপডেটেড Firestore Rules কপি হয়েছে'), () => {});
+              }}
+            >
+              📋 Firestore Rules কপি করুন
+            </button>
+            <button
+              type="button"
+              className="btn o s"
+              onClick={() => setRulesUpdateBanner(false)}
+            >
+              বন্ধ করুন
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {/* 1. BIKES */}
       {tab === 'bikes' ? (
         <>
@@ -962,33 +1105,20 @@ export function AdminPanel({
             </h3>
             <form className="sr-form" onSubmit={handleSaveBike}>
               <div className="ft">
-                <input
-                  list="bike-names-list"
-                  value={bikeName}
-                  onChange={(e) => setBikeName(e.target.value)}
-                  placeholder="মোটরসাইকেলের নাম (যেমন: PULSAR)"
-                  required
-                />
-                <datalist id="bike-names-list">
-                  {bikeNames.map((n) => (
-                    <option key={n} value={n} />
-                  ))}
-                </datalist>
-
                 <select
                   value={bikeModel}
                   onChange={(e) => setBikeModel(e.target.value)}
                   required
                 >
-                  <option value="">— মডেল সিলেক্ট করুন —</option>
-                  {modelsForCurrentBikeName.map((m) => (
+                  <option value="">— মডেল সিলেক্ট করুন (মেইন ক্যাটাগরি) —</option>
+                  {allModels.map((m) => (
                     <option key={m} value={m}>
                       {m}
                     </option>
                   ))}
                   {bikeModel &&
                   bikeModel !== '__new' &&
-                  !modelsForCurrentBikeName.includes(bikeModel) ? (
+                  !allModels.includes(bikeModel) ? (
                     <option value={bikeModel}>{bikeModel}</option>
                   ) : null}
                   <option value="__new">➕ নতুন মডেল যোগ করুন</option>
@@ -998,10 +1128,23 @@ export function AdminPanel({
                   <input
                     value={newBikeModel}
                     onChange={(e) => setNewBikeModel(e.target.value)}
-                    placeholder="নতুন মডেলের নাম (যেমন: PULSAR 150 SD ABS)"
+                    placeholder="নতুন মডেলের নাম লিখুন (যেমন: PULSAR)"
                     required
                   />
                 ) : null}
+
+                <input
+                  list="bike-names-list"
+                  value={bikeName}
+                  onChange={(e) => setBikeName(e.target.value)}
+                  placeholder="মোটরসাইকেলের নাম / সাব ক্যাটাগরি (যেমন: PULSAR 150 SD ABS)"
+                  required
+                />
+                <datalist id="bike-names-list">
+                  {subNamesForModel.map((n) => (
+                    <option key={n} value={n} />
+                  ))}
+                </datalist>
 
                 <input
                   value={bikeBrand}
@@ -1029,6 +1172,13 @@ export function AdminPanel({
                   value={bikeColor}
                   onChange={(e) => setBikeColor(e.target.value)}
                   placeholder="রং"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  value={bikeOrder}
+                  onChange={(e) => setBikeOrder(e.target.value)}
+                  placeholder="সিরিয়াল (১ দিলে প্রথমে, খালি রাখলে শেষে)"
                 />
               </div>
 
@@ -1170,8 +1320,9 @@ export function AdminPanel({
             <table className="sr-table">
               <thead>
                 <tr>
+                  <th>ক্রম</th>
                   <th>ছবি</th>
-                  <th>নাম</th>
+                  <th>মোটরসাইকেল ও মডেল</th>
                   <th>দাম</th>
                   <th>স্টক</th>
                   <th />
@@ -1179,8 +1330,47 @@ export function AdminPanel({
               </thead>
               <tbody>
                 {bikes.length > 0 ? (
-                  bikes.map((b) => (
+                  bikes.map((b, idx) => (
                     <tr key={b.id}>
+                      <td style={{whiteSpace: 'nowrap'}}>
+                        <b>{bn(idx + 1)}</b>
+                        <div style={{display: 'flex', gap: 4, marginTop: 4}}>
+                          <button
+                            type="button"
+                            className="btn o s"
+                            title="প্রথমে আনুন"
+                            disabled={idx === 0 || reordering}
+                            style={idx === 0 ? {opacity: 0.4} : undefined}
+                            onClick={() => handleMoveBike(idx, 0)}
+                          >
+                            🔝 প্রথমে
+                          </button>
+                          <button
+                            type="button"
+                            className="btn o s"
+                            title="উপরে তুলুন"
+                            disabled={idx === 0 || reordering}
+                            style={idx === 0 ? {opacity: 0.4} : undefined}
+                            onClick={() => handleMoveBike(idx, idx - 1)}
+                          >
+                            ↑
+                          </button>
+                          <button
+                            type="button"
+                            className="btn o s"
+                            title="নিচে নামান"
+                            disabled={idx === bikes.length - 1 || reordering}
+                            style={
+                              idx === bikes.length - 1
+                                ? {opacity: 0.4}
+                                : undefined
+                            }
+                            onClick={() => handleMoveBike(idx, idx + 1)}
+                          >
+                            ↓
+                          </button>
+                        </div>
+                      </td>
                       <td>
                         <img
                           src={b.image || PH}
@@ -1190,7 +1380,7 @@ export function AdminPanel({
                         />
                       </td>
                       <td>
-                        {b.name}
+                        <b>{b.name || b.model}</b>
                         {b.hl === '1' ? (
                           <>
                             {' '}
@@ -1198,7 +1388,12 @@ export function AdminPanel({
                           </>
                         ) : null}
                         <br />
-                        <span className="br">{b.model || b.brand}</span>
+                        <span className="br">
+                          মডেল: {b.model}
+                          {b.brand && b.brand !== b.model
+                            ? ` · ${b.brand}`
+                            : ''}
+                        </span>
                       </td>
                       <td>৳ {bn(b.price)}</td>
                       <td>{b.stock === 'no' ? 'শেষ' : 'আছে'}</td>
@@ -1231,7 +1426,7 @@ export function AdminPanel({
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={5} className="em">
+                    <td colSpan={6} className="em">
                       কোনো বাইক নেই
                     </td>
                   </tr>
@@ -1827,7 +2022,7 @@ export function AdminPanel({
                   <option value="">কোনো বাইকের সাথে লিংক নয়</option>
                   {bikes.map((b) => (
                     <option key={b.id} value={b.id}>
-                      {b.model || b.name}
+                      {b.name || b.model}
                     </option>
                   ))}
                 </select>
@@ -1895,7 +2090,7 @@ export function AdminPanel({
                   {b.caption ? <div className="br">{b.caption}</div> : null}
                   {linked ? (
                     <div className="br">
-                      🏍️ লিংক: {linked.model || linked.name}
+                      🏍️ লিংক: {linked.name || linked.model}
                     </div>
                   ) : null}
                   <div className="row" style={{marginTop: 8}}>
@@ -2516,6 +2711,27 @@ export function AdminPanel({
                 </button>
               </div>
             </form>
+          </div>
+
+          <div className="pn">
+            <h3 style={{marginTop: 0}}>🛡️ Firestore Rules (Firebase Console)</h3>
+            <p className="br" style={{marginTop: 0}}>
+              কোনো নতুন ফিচার (যেমন বাইক সিরিয়াল <code>order</code>) যোগ হলে
+              Firebase Console (<code>bjaja-motors</code>) → Firestore Database →{' '}
+              <b>Rules</b>-এ গিয়ে নিচের বাটন থেকে সর্বশেষ Rules কপি করে{' '}
+              <b>Publish</b> করুন।
+            </p>
+            <button
+              type="button"
+              className="btn s"
+              onClick={() => {
+                navigator.clipboard
+                  ?.writeText(firestoreRulesText)
+                  .then(() => onToast('সর্বশেষ Firestore Rules কপি হয়েছে'), () => {});
+              }}
+            >
+              📋 সর্বশেষ Firestore Rules কপি করুন
+            </button>
           </div>
         </>
       ) : null}

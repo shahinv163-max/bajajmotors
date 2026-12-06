@@ -17,6 +17,7 @@
         "hl": { "type": "string", "maxLength": 2 },
         "image": { "type": "string", "maxLength": 350000 },
         "gallery": { "type": "array" },
+        "order": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["name", "model", "price", "stock"]

@@ -68,10 +68,10 @@ export function Storefront({
   onClearHeaderBike,
   onToast,
 }: StorefrontProps) {
-  // Motorcycle filters
+  // Motorcycle filters (model = Main Category, name = Sub Category)
   const [searchQ, setSearchQ] = useState('');
-  const [brandFilter, setBrandFilter] = useState('');
   const [modelFilter, setModelFilter] = useState('');
+  const [nameFilter, setNameFilter] = useState('');
 
   // Spare parts filter
   const [partSearchQ, setPartSearchQ] = useState('');
@@ -151,35 +151,38 @@ export function Storefront({
     }
   }, [selectedBikeFromHeader]);
 
-  const brands = useMemo(
+  const models = useMemo(
     () =>
-      [...new Set(bikes.map((b) => b.name).filter(Boolean))].sort((a, b) =>
+      [...new Set(bikes.map((b) => b.model).filter(Boolean))].sort((a, b) =>
         a.localeCompare(b),
       ),
     [bikes],
   );
 
-  const models = useMemo(
+  const subMotorcycles = useMemo(
     () =>
       [
         ...new Set(
           bikes
-            .filter((b) => (!brandFilter || b.name === brandFilter) && b.model)
-            .map((b) => b.model),
+            .filter((b) => (!modelFilter || b.model === modelFilter) && b.name)
+            .map((b) => b.name),
         ),
-      ].sort(),
-    [bikes, brandFilter],
+      ].sort((a, b) => a.localeCompare(b)),
+    [bikes, modelFilter],
   );
 
   const filteredBikes = useMemo(() => {
     const q = searchQ.toLowerCase();
     return bikes.filter(
       (x) =>
-        (!brandFilter || x.name === brandFilter) &&
         (!modelFilter || x.model === modelFilter) &&
-        (!q || `${x.name || ''} ${x.model || ''}`.toLowerCase().includes(q)),
+        (!nameFilter || x.name === nameFilter) &&
+        (!q ||
+          `${x.name || ''} ${x.model || ''} ${x.brand || ''}`
+            .toLowerCase()
+            .includes(q)),
     );
-  }, [bikes, brandFilter, modelFilter, searchQ]);
+  }, [bikes, modelFilter, nameFilter, searchQ]);
 
   const filteredParts = useMemo(() => {
     const q = partSearchQ.toLowerCase();
@@ -219,7 +222,7 @@ export function Storefront({
         address: String(fd.get('address') || ''),
         note: String(fd.get('note') || ''),
         bikeId: bookBike.id,
-        bikeName: bookBike.model || bookBike.name,
+        bikeName: bookBike.name || bookBike.model,
         price: bookBike.price,
         trx: String(fd.get('trx') || ''),
         sender: String(fd.get('sender') || ''),
@@ -365,7 +368,7 @@ export function Storefront({
       await submitPublicInquiry({
         name: String(fd.get('name') || ''),
         phone: String(fd.get('phone') || ''),
-        msg: `🏍️ টেস্ট রাইড অনুরোধ — ${testRideBike.model || testRideBike.name}${
+        msg: `🏍️ টেস্ট রাইড অনুরোধ — ${testRideBike.name || testRideBike.model}${
           date ? ` — পছন্দের তারিখ: ${date}` : ''
         }`,
       });
@@ -510,12 +513,8 @@ export function Storefront({
               <select
                 value={modelFilter}
                 onChange={(e) => {
-                  const val = e.target.value;
-                  setModelFilter(val);
-                  if (val) {
-                    const found = bikes.find((b) => b.model === val);
-                    if (found?.name) setBrandFilter(found.name);
-                  }
+                  setModelFilter(e.target.value);
+                  setNameFilter('');
                 }}
               >
                 <option value="">সব মডেল</option>
@@ -526,16 +525,13 @@ export function Storefront({
                 ))}
               </select>
               <select
-                value={brandFilter}
-                onChange={(e) => {
-                  setBrandFilter(e.target.value);
-                  setModelFilter('');
-                }}
+                value={nameFilter}
+                onChange={(e) => setNameFilter(e.target.value)}
               >
                 <option value="">সব মোটরসাইকেল</option>
-                {brands.map((b) => (
-                  <option key={b} value={b}>
-                    {b}
+                {subMotorcycles.map((n) => (
+                  <option key={n} value={n}>
+                    {n}
                   </option>
                 ))}
               </select>
@@ -553,8 +549,11 @@ export function Storefront({
                       onClick={() => openBikeDetail(x)}
                     />
                     <div className="cb">
-                      <span className="br">{x.model ? x.name : x.brand}</span>
-                      <h3>{x.model || x.name}</h3>
+                      <span className="br">
+                        {x.model}
+                        {x.brand && x.brand !== x.model ? ` · ${x.brand}` : ''}
+                      </span>
+                      <h3>{x.name || x.model}</h3>
                       <div className="pr">৳ {bn(x.price)}</div>
                       <div>
                         <span className={`tag ${x.stock === 'no' ? 'no' : 'ok'}`}>
@@ -911,10 +910,13 @@ export function Storefront({
             ) : null}
 
             <h2 style={{margin: 0}}>
-              {detailBike.model || detailBike.name}
+              {detailBike.name || detailBike.model}
             </h2>
             <div className="br">
-              {detailBike.model ? detailBike.name : detailBike.brand}
+              {detailBike.model}
+              {detailBike.brand && detailBike.brand !== detailBike.model
+                ? ` · ${detailBike.brand}`
+                : ''}
             </div>
             <div className="pr" style={{margin: '6px 0'}}>
               ৳ {bn(detailBike.price)}
@@ -1042,7 +1044,7 @@ export function Storefront({
                 target="_blank"
                 rel="noopener noreferrer"
                 href={`https://wa.me/?text=${encodeURIComponent(
-                  `${detailBike.model || detailBike.name} — ৳ ${bn(
+                  `${detailBike.name || detailBike.model} — ৳ ${bn(
                     detailBike.price,
                   )}\n${window.location.href.split('#')[0]}`,
                 )}`}
@@ -1080,7 +1082,7 @@ export function Storefront({
         {bookBike ? (
           <>
             <h3 style={{marginTop: 0}}>
-              বুকিং: {bookBike.model || bookBike.name} — ৳ {bn(bookBike.price)}
+              বুকিং: {bookBike.name || bookBike.model} — ৳ {bn(bookBike.price)}
             </h3>
             <form className="sr-form" onSubmit={handleBookBikeSubmit}>
               <input name="name" placeholder="আপনার নাম" required />
@@ -1305,7 +1307,7 @@ export function Storefront({
         {testRideBike ? (
           <>
             <h3 style={{marginTop: 0}}>
-              🏍️ টেস্ট রাইড: {testRideBike.model || testRideBike.name}
+              🏍️ টেস্ট রাইড: {testRideBike.name || testRideBike.model}
             </h3>
             <form className="sr-form" onSubmit={handleTestRideSubmit}>
               <input name="name" placeholder="আপনার নাম" required />

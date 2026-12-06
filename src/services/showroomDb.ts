@@ -164,21 +164,24 @@ export async function loadPublicData(): Promise<PublicData> {
   ]);
 
   return {
-    bikes: rawBikes.map((b: Record<string, unknown>) => ({
-      id: String(b.id),
-      name: String(b.name || ''),
-      model: String(b.model || ''),
-      brand: b.brand ? String(b.brand) : '',
-      price: Number(b.price || 0),
-      cc: b.cc ? String(b.cc) : '',
-      mileage: b.mileage ? String(b.mileage) : '',
-      color: b.color ? String(b.color) : '',
-      features: b.features ? String(b.features) : '',
-      stock: b.stock === 'no' ? 'no' : 'yes',
-      hl: b.hl ? String(b.hl) : '',
-      image: b.image ? String(b.image) : '',
-      gallery: parseGallery(b.gallery),
-    })),
+    bikes: sortBikes(
+      rawBikes.map((b: Record<string, unknown>) => ({
+        id: String(b.id),
+        name: String(b.name || ''),
+        model: String(b.model || ''),
+        brand: b.brand ? String(b.brand) : '',
+        price: Number(b.price || 0),
+        cc: b.cc ? String(b.cc) : '',
+        mileage: b.mileage ? String(b.mileage) : '',
+        color: b.color ? String(b.color) : '',
+        features: b.features ? String(b.features) : '',
+        stock: b.stock === 'no' ? 'no' : 'yes',
+        hl: b.hl ? String(b.hl) : '',
+        image: b.image ? String(b.image) : '',
+        gallery: parseGallery(b.gallery),
+        order: typeof b.order === 'number' ? b.order : undefined,
+      })),
+    ),
     parts: rawParts.map((p: Record<string, unknown>) => ({
       id: String(p.id),
       name: String(p.name || ''),
@@ -315,6 +318,10 @@ export async function saveBike(bike: Omit<Bike, 'id'> & {id?: string}): Promise<
     hl: bike.hl === '1' ? '1' : '',
     image: bike.image || '',
     gallery: (bike.gallery || []).slice(0, 6),
+    order:
+      typeof bike.order === 'number' && !Number.isNaN(bike.order)
+        ? Math.max(0, Math.round(bike.order))
+        : undefined,
     updatedAt: serverTimestamp(),
   });
   try {
@@ -322,7 +329,56 @@ export async function saveBike(bike: Omit<Bike, 'id'> & {id?: string}): Promise<
   } catch (error) {
     handleFirestoreError(error, bike.id ? OperationType.UPDATE : OperationType.CREATE, `bikes/${id}`);
   }
-  return {...bike, id, stock: payload.stock as 'yes' | 'no'};
+  return {
+    ...bike,
+    id,
+    stock: payload.stock as 'yes' | 'no',
+    order: payload.order as number | undefined,
+  };
+}
+
+export function sortBikes(list: Bike[]): Bike[] {
+  return [...list].sort((a, b) => {
+    const oa = a.order ?? Number.MAX_SAFE_INTEGER;
+    const ob = b.order ?? Number.MAX_SAFE_INTEGER;
+    if (oa !== ob) return oa - ob;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+export async function reorderBikes(orderedList: Bike[]): Promise<Bike[]> {
+  const batch = writeBatch(db);
+  const updated: Bike[] = orderedList.map((b, idx) => {
+    const nextOrder = idx + 1;
+    if (b.order !== nextOrder) {
+      batch.set(
+        doc(db, 'bikes', b.id),
+        cleanObj({
+          name: (b.name || b.model || 'Motorcycle').trim(),
+          model: (b.model || b.name || 'General').trim(),
+          brand: b.brand?.trim() || '',
+          price: Number(b.price || 0),
+          cc: b.cc?.trim() || '',
+          mileage: b.mileage?.trim() || '',
+          color: b.color?.trim() || '',
+          features: b.features || '',
+          stock: b.stock === 'no' ? 'no' : 'yes',
+          hl: b.hl === '1' ? '1' : '',
+          image: b.image || '',
+          gallery: (b.gallery || []).slice(0, 6),
+          order: nextOrder,
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    }
+    return {...b, order: nextOrder};
+  });
+  try {
+    await batch.commit();
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, 'bikes');
+  }
+  return updated;
 }
 
 export async function savePart(part: Omit<Part, 'id'> & {id?: string}): Promise<Part> {
