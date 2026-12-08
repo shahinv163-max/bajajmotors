@@ -20,6 +20,7 @@ import type {
   BookingStatusDoc,
   BrtaDoc,
   Camp,
+  GalleryPhoto,
   Inquiry,
   Part,
   Review,
@@ -122,6 +123,7 @@ export interface PublicData {
   parts: Part[];
   camps: Camp[];
   banners: Banner[];
+  galleryPhotos: GalleryPhoto[];
   reviews: Review[];
   settings: ShowroomSettings;
 }
@@ -156,11 +158,21 @@ export async function loadPublicData(): Promise<PublicData> {
     }
   };
 
-  const [rawBikes, rawParts, rawCamps, rawBanners, rawReviews] = await Promise.all([
+  const fetchOptionalList = async (colName: string) => {
+    try {
+      const snap = await getDocs(query(collection(db, colName), limit(200)));
+      return snap.docs.map((d) => ({...d.data(), id: d.id}));
+    } catch {
+      return [];
+    }
+  };
+
+  const [rawBikes, rawParts, rawCamps, rawBanners, rawGallery, rawReviews] = await Promise.all([
     fetchList('bikes'),
     fetchList('parts'),
     fetchList('camps'),
     fetchList('banners'),
+    fetchOptionalList('gallery'),
     fetchList('reviews'),
   ]);
 
@@ -205,15 +217,37 @@ export async function loadPublicData(): Promise<PublicData> {
       note: c.note ? String(c.note) : '',
       banner: c.banner ? String(c.banner) : '',
     })),
-    banners: rawBanners.map((b: Record<string, unknown>) => ({
-      id: String(b.id),
-      image: String(b.image || ''),
-      title: b.title ? String(b.title) : '',
-      caption: b.caption ? String(b.caption) : '',
-      bikeId: b.bikeId ? String(b.bikeId) : '',
-      active: b.active !== false,
-      createdAt: toMillis(b.createdAt),
-    })),
+    banners: rawBanners
+      .filter((b: Record<string, unknown>) => String(b.bikeId || '') !== '__gallery__')
+      .map((b: Record<string, unknown>) => ({
+        id: String(b.id),
+        image: String(b.image || ''),
+        title: b.title ? String(b.title) : '',
+        caption: b.caption ? String(b.caption) : '',
+        bikeId: b.bikeId ? String(b.bikeId) : '',
+        active: b.active !== false,
+        createdAt: toMillis(b.createdAt),
+      })),
+    galleryPhotos: [
+      ...rawGallery.map((g: Record<string, unknown>) => ({
+        id: String(g.id),
+        image: String(g.image || ''),
+        title: g.title ? String(g.title) : '',
+        caption: g.caption ? String(g.caption) : '',
+        createdAt: toMillis(g.createdAt),
+        source: 'gallery' as const,
+      })),
+      ...rawBanners
+        .filter((b: Record<string, unknown>) => String(b.bikeId || '') === '__gallery__')
+        .map((b: Record<string, unknown>) => ({
+          id: String(b.id),
+          image: String(b.image || ''),
+          title: b.title ? String(b.title) : '',
+          caption: b.caption ? String(b.caption) : '',
+          createdAt: toMillis(b.createdAt),
+          source: 'banner' as const,
+        })),
+    ].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     reviews: rawReviews.map((r: Record<string, unknown>) => ({
       id: String(r.id),
       name: String(r.name || ''),
@@ -543,6 +577,95 @@ export async function saveBanner(
     handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, `banners/${id}`);
   }
   return {...banner, id, createdAt, active: banner.active !== false};
+}
+
+export async function saveGalleryPhoto(
+  photo: Omit<GalleryPhoto, 'id' | 'createdAt'> & {
+    id?: string;
+    createdAt?: number;
+  },
+): Promise<GalleryPhoto> {
+  const id = photo.id || uid();
+  const isNew = !photo.id;
+  const createdAt = photo.createdAt || Date.now();
+  const baseFields = cleanObj({
+    image: photo.image,
+    title: (photo.title?.trim() || '').slice(0, 160),
+    caption: (photo.caption?.trim() || '').slice(0, 300),
+  });
+
+  if (photo.source === 'banner') {
+    const bannerFields = cleanObj({
+      ...baseFields,
+      bikeId: '__gallery__',
+      active: true,
+    });
+    try {
+      await updateDoc(doc(db, 'banners', id), bannerFields);
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `banners/${id}`);
+    }
+    return {...photo, id, createdAt, source: 'banner'};
+  }
+
+  try {
+    if (isNew) {
+      await setDoc(doc(db, 'gallery', id), {
+        ...baseFields,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'gallery', id), baseFields);
+    }
+    return {...photo, id, createdAt, source: 'gallery'};
+  } catch (error) {
+    if (isPermissionDeniedError(error)) {
+      const bannerFields = cleanObj({
+        ...baseFields,
+        bikeId: '__gallery__',
+        active: true,
+      });
+      try {
+        if (isNew) {
+          await setDoc(doc(db, 'banners', id), {
+            ...bannerFields,
+            createdAt: serverTimestamp(),
+          });
+        } else {
+          await updateDoc(doc(db, 'banners', id), bannerFields);
+        }
+        return {...photo, id, createdAt, source: 'banner'};
+      } catch (retryError) {
+        handleFirestoreError(
+          retryError,
+          isNew ? OperationType.CREATE : OperationType.UPDATE,
+          `banners/${id}`,
+        );
+      }
+    }
+    handleFirestoreError(
+      error,
+      isNew ? OperationType.CREATE : OperationType.UPDATE,
+      `gallery/${id}`,
+    );
+  }
+}
+
+export async function deleteGalleryPhoto(photo: GalleryPhoto): Promise<void> {
+  const col = photo.source === 'banner' ? 'banners' : 'gallery';
+  try {
+    await deleteDoc(doc(db, col, photo.id));
+  } catch (error) {
+    if (col === 'gallery' && isPermissionDeniedError(error)) {
+      try {
+        await deleteDoc(doc(db, 'banners', photo.id));
+        return;
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.DELETE, `banners/${photo.id}`);
+      }
+    }
+    handleFirestoreError(error, OperationType.DELETE, `${col}/${photo.id}`);
+  }
 }
 
 export async function saveReview(review: Omit<Review, 'id' | 'createdAt'>): Promise<Review> {

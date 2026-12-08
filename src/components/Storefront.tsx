@@ -8,6 +8,7 @@ import {
   type Banner,
   type Bike,
   type Camp,
+  type GalleryPhoto,
   type Part,
   type Review,
   type ShowroomSettings,
@@ -28,6 +29,7 @@ interface StorefrontProps {
   parts: Part[];
   camps: Camp[];
   banners: Banner[];
+  galleryPhotos: GalleryPhoto[];
   reviews: Review[];
   settings: ShowroomSettings;
   selectedBikeFromHeader: Bike | null;
@@ -96,6 +98,7 @@ export function Storefront({
   parts,
   camps,
   banners,
+  galleryPhotos,
   reviews,
   settings,
   selectedBikeFromHeader,
@@ -110,11 +113,21 @@ export function Storefront({
   // Spare parts filter
   const [partSearchQ, setPartSearchQ] = useState('');
 
+  // Photo Gallery filter & lightbox
+  const [galleryFilter, setGalleryFilter] = useState<
+    'all' | 'showroom' | 'bikes' | 'events'
+  >('all');
+  const [galleryLightboxIdx, setGalleryLightboxIdx] = useState<number | null>(
+    null,
+  );
+
   // Banner slider
   const activeBanners = useMemo(
     () =>
       banners
-        .filter((b) => b.active !== false && b.image)
+        .filter(
+          (b) => b.active !== false && b.image && b.bikeId !== '__gallery__',
+        )
         .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0)),
     [banners],
   );
@@ -447,6 +460,91 @@ export function Storefront({
     () => (detailBike?.features || '').split('\n').filter(Boolean),
     [detailBike],
   );
+
+  const allGalleryItems = useMemo(() => {
+    const items: Array<{
+      id: string;
+      image: string;
+      title: string;
+      caption?: string;
+      category: 'showroom' | 'bikes' | 'events';
+    }> = [];
+    const seen = new Set<string>();
+
+    for (const g of [...galleryPhotos].sort(
+      (a, b) => (b.createdAt || 0) - (a.createdAt || 0),
+    )) {
+      if (!g.image) continue;
+      items.push({
+        id: `gal-${g.id}`,
+        image: g.image,
+        title: g.title || 'শোরুম গ্যালারি',
+        caption: g.caption,
+        category: 'showroom',
+      });
+    }
+
+    for (const b of bikes) {
+      const imgs =
+        b.gallery && b.gallery.length > 0
+          ? b.gallery
+          : b.image
+            ? [b.image]
+            : [];
+      imgs.forEach((img, idx) => {
+        if (!img || seen.has(img)) return;
+        seen.add(img);
+        items.push({
+          id: `bike-${b.id}-${idx}`,
+          image: img,
+          title: b.name || b.model,
+          caption:
+            b.model +
+            (b.brand && b.brand !== b.model ? ` · ${b.brand}` : ''),
+          category: 'bikes',
+        });
+      });
+    }
+
+    for (const bnItem of activeBanners) {
+      if (!bnItem.image || seen.has(bnItem.image)) continue;
+      seen.add(bnItem.image);
+      items.push({
+        id: `banner-${bnItem.id}`,
+        image: bnItem.image,
+        title: bnItem.title || 'ব্যানার ও অফার',
+        caption: bnItem.caption,
+        category: 'events',
+      });
+    }
+
+    for (const c of camps) {
+      if (!c.banner || seen.has(c.banner)) continue;
+      seen.add(c.banner);
+      items.push({
+        id: `camp-${c.id}`,
+        image: c.banner,
+        title: c.title,
+        caption: `${c.date}${c.location ? ` · ${c.location}` : ''}`,
+        category: 'events',
+      });
+    }
+
+    return items;
+  }, [galleryPhotos, bikes, activeBanners, camps]);
+
+  const filteredGalleryItems = useMemo(
+    () =>
+      galleryFilter === 'all'
+        ? allGalleryItems
+        : allGalleryItems.filter((item) => item.category === galleryFilter),
+    [allGalleryItems, galleryFilter],
+  );
+
+  const activeLightboxItem =
+    galleryLightboxIdx !== null
+      ? filteredGalleryItems[galleryLightboxIdx] || null
+      : null;
 
   const bKashNumber = (settings.bkash || '').trim();
 
@@ -906,6 +1004,56 @@ export function Storefront({
             <p className="br">কোনো তথ্য নেই।</p>
           )}
           {brtaDoc.note ? <p className="br">{brtaDoc.note}</p> : null}
+        </div>
+      ) : null}
+
+      {activeTab === 'gallery' ? (
+        <div className="w" style={{paddingBottom: 40}}>
+          <h2>🖼️ ফটো গ্যালারি</h2>
+          <div className="tabs" style={{marginTop: 8}}>
+            {(
+              [
+                ['all', 'সব ছবি'],
+                ['showroom', 'শোরুম গ্যালারি'],
+                ['bikes', 'মোটরসাইকেল'],
+                ['events', 'ব্যানার ও ক্যাম্প'],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`btn o s ${galleryFilter === key ? 'on' : ''}`}
+                onClick={() => {
+                  setGalleryFilter(key);
+                  setGalleryLightboxIdx(null);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {filteredGalleryItems.length > 0 ? (
+            <div className="gallery-grid">
+              {filteredGalleryItems.map((item, idx) => (
+                <div
+                  key={item.id}
+                  className="gallery-card"
+                  onClick={() => setGalleryLightboxIdx(idx)}
+                >
+                  <img src={item.image} alt={item.title} loading="lazy" />
+                  <div className="gallery-meta">
+                    <b style={{fontSize: 15}}>{item.title}</b>
+                    {item.caption ? (
+                      <span className="br">{item.caption}</span>
+                    ) : null}
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="em">গ্যালারিতে এখনো কোনো ছবি যোগ করা হয়নি।</div>
+          )}
         </div>
       ) : null}
 
@@ -1437,6 +1585,66 @@ export function Storefront({
                 type="button"
                 className="btn o"
                 onClick={() => setZoomImage(null)}
+              >
+                বন্ধ করুন
+              </button>
+            </div>
+          </>
+        ) : null}
+      </Modal>
+
+      {/* Gallery Lightbox Modal */}
+      <Modal
+        open={!!activeLightboxItem}
+        onClose={() => setGalleryLightboxIdx(null)}
+        wide
+      >
+        {activeLightboxItem && galleryLightboxIdx !== null ? (
+          <>
+            <img
+              className="md-hero"
+              src={activeLightboxItem.image}
+              alt={activeLightboxItem.title}
+              style={{maxHeight: '65vh', objectFit: 'contain'}}
+            />
+            <h3 style={{margin: '6px 0 2px'}}>{activeLightboxItem.title}</h3>
+            {activeLightboxItem.caption ? (
+              <p className="br" style={{margin: '0 0 10px'}}>
+                {activeLightboxItem.caption}
+              </p>
+            ) : null}
+            <div className="row" style={{flexWrap: 'wrap'}}>
+              {filteredGalleryItems.length > 1 ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn o"
+                    onClick={() =>
+                      setGalleryLightboxIdx(
+                        (galleryLightboxIdx - 1 + filteredGalleryItems.length) %
+                          filteredGalleryItems.length,
+                      )
+                    }
+                  >
+                    ← আগের ছবি
+                  </button>
+                  <button
+                    type="button"
+                    className="btn o"
+                    onClick={() =>
+                      setGalleryLightboxIdx(
+                        (galleryLightboxIdx + 1) % filteredGalleryItems.length,
+                      )
+                    }
+                  >
+                    পরের ছবি →
+                  </button>
+                </>
+              ) : null}
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setGalleryLightboxIdx(null)}
               >
                 বন্ধ করুন
               </button>

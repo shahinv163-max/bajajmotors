@@ -97,6 +97,15 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidGalleryPhoto(data) {
+      return data.keys().hasAll(['image', 'createdAt']) &&
+        data.keys().hasOnly(['image', 'title', 'caption', 'createdAt']) &&
+        data.image is string && data.image.size() >= 1 && data.image.size() <= 350000 &&
+        isOptStr(data, 'title', 160) &&
+        isOptStr(data, 'caption', 300) &&
+        data.createdAt is timestamp;
+    }
+
     function isValidBooking(data) {
       return data.keys().hasAll(['type', 'name', 'phone', 'bikeName', 'status', 'createdAt']) &&
         data.keys().hasOnly([
@@ -256,6 +265,14 @@ service cloud.firestore {
       allow create: if isAdmin() && isValidId(bannerId) && isValidBanner(incoming()) && incoming().createdAt == request.time;
       allow update: if isAdmin() && isValidId(bannerId) && isValidBanner(incoming()) && incoming().createdAt == existing().createdAt;
       allow delete: if isAdmin() && isValidId(bannerId);
+    }
+
+    match /gallery/{photoId} {
+      allow get: if isValidId(photoId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(photoId) && isValidGalleryPhoto(incoming()) && incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidId(photoId) && isValidGalleryPhoto(incoming()) && incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(photoId);
     }
 
     // Bookings (PII isolated to admins; public can only create pending bookings)

@@ -33,6 +33,7 @@ import {
   type Booking,
   type BrtaDoc,
   type Camp,
+  type GalleryPhoto,
   type Inquiry,
   type Part,
   type Review,
@@ -42,12 +43,14 @@ import {
   approvePendingReview,
   bn,
   compressImage,
+  deleteGalleryPhoto,
   deleteItem,
   reorderBikes,
   saveBanner,
   saveBike,
   saveBookingChallan,
   saveCamp,
+  saveGalleryPhoto,
   savePart,
   saveReview,
   saveSettings,
@@ -73,6 +76,7 @@ interface AdminPanelProps {
   parts: Part[];
   camps: Camp[];
   banners: Banner[];
+  galleryPhotos: GalleryPhoto[];
   reviews: Review[];
   revq: Review[];
   settings: ShowroomSettings;
@@ -83,6 +87,7 @@ interface AdminPanelProps {
     setParts: React.Dispatch<React.SetStateAction<Part[]>>;
     setCamps: React.Dispatch<React.SetStateAction<Camp[]>>;
     setBanners: React.Dispatch<React.SetStateAction<Banner[]>>;
+    setGalleryPhotos: React.Dispatch<React.SetStateAction<GalleryPhoto[]>>;
     setReviews: React.Dispatch<React.SetStateAction<Review[]>>;
     setRevq: React.Dispatch<React.SetStateAction<Review[]>>;
     setSettings: React.Dispatch<React.SetStateAction<ShowroomSettings>>;
@@ -103,6 +108,7 @@ export function AdminPanel({
   parts,
   camps,
   banners,
+  galleryPhotos,
   reviews,
   revq,
   settings,
@@ -164,6 +170,18 @@ export function AdminPanel({
     undefined,
   );
   const [bannerImg, setBannerImg] = useState('');
+
+  // Photo Gallery form state
+  const [galleryId, setGalleryId] = useState('');
+  const [galleryTitle, setGalleryTitle] = useState('');
+  const [galleryCaption, setGalleryCaption] = useState('');
+  const [galleryCreatedAt, setGalleryCreatedAt] = useState<number | undefined>(
+    undefined,
+  );
+  const [gallerySource, setGallerySource] = useState<'gallery' | 'banner' | undefined>(
+    undefined,
+  );
+  const [galleryImg, setGalleryImg] = useState('');
 
   // Challan modal state
   const [challanFormBooking, setChallanFormBooking] = useState<Booking | null>(
@@ -699,6 +717,20 @@ export function AdminPanel({
     if (!confirmDelete) return;
     const {col, id} = confirmDelete;
     setConfirmDelete(null);
+    if (col === 'gallery') {
+      const target = galleryPhotos.find((x) => x.id === id);
+      if (target) {
+        await deleteGalleryPhoto(target);
+      } else {
+        await deleteItem(col, id);
+      }
+      onUpdateState.setGalleryPhotos((p) => p.filter((x) => x.id !== id));
+      if (galleryId === id) {
+        resetGalleryForm();
+      }
+      onToast('ডিলিট হয়েছে');
+      return;
+    }
     await deleteItem(col, id);
     if (col === 'bikes')
       onUpdateState.setBikes((p) => p.filter((x) => x.id !== id));
@@ -964,6 +996,53 @@ export function AdminPanel({
     }
   };
 
+  const resetGalleryForm = () => {
+    setGalleryId('');
+    setGalleryTitle('');
+    setGalleryCaption('');
+    setGalleryCreatedAt(undefined);
+    setGallerySource(undefined);
+    setGalleryImg('');
+  };
+
+  const handleEditGalleryPhoto = (g: GalleryPhoto) => {
+    setGalleryId(g.id);
+    setGalleryTitle(g.title || '');
+    setGalleryCaption(g.caption || '');
+    setGalleryCreatedAt(g.createdAt);
+    setGallerySource(g.source);
+    setGalleryImg(g.image || '');
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  };
+
+  const handleSaveGalleryPhoto = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!galleryImg) {
+      onToast('গ্যালারির ছবি আপলোড করুন');
+      return;
+    }
+    const isEditing = Boolean(galleryId);
+    try {
+      const saved = await saveGalleryPhoto({
+        id: galleryId || undefined,
+        image: galleryImg,
+        title: galleryTitle,
+        caption: galleryCaption,
+        createdAt: isEditing ? galleryCreatedAt : undefined,
+        source: isEditing ? gallerySource : undefined,
+      });
+      onUpdateState.setGalleryPhotos((prev) =>
+        isEditing
+          ? prev.map((x) => (x.id === saved.id ? saved : x))
+          : [saved, ...prev],
+      );
+      resetGalleryForm();
+      onToast(isEditing ? 'ছবি আপডেট হয়েছে' : 'গ্যালারিতে ছবি যোগ হয়েছে');
+    } catch {
+      onToast('ছবি সংরক্ষণ করতে সমস্যা হয়েছে');
+    }
+  };
+
   const handleSaveEmiSettings = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const fd = new FormData(e.currentTarget);
@@ -1060,6 +1139,7 @@ export function AdminPanel({
     ['parts', '⚙️ স্পেয়ার পার্টস'],
     ['camps', '📍 সার্ভিস ক্যাম্প'],
     ['banners', '📣 ব্যানার / পোস্টার'],
+    ['gallery', '🖼️ ফটো গ্যালারি'],
     [
       'reviews',
       `⭐ গ্রাহকের মতামত${revq.length ? ` (${revq.length} নতুন)` : ''}`,
@@ -1082,7 +1162,10 @@ export function AdminPanel({
   const sortedCamps = [...camps].sort((a, b) =>
     String(b.date).localeCompare(String(a.date)),
   );
-  const sortedBanners = [...banners].sort(
+  const sortedBanners = [...banners]
+    .filter((b) => b.bikeId !== '__gallery__')
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const sortedGalleryPhotos = [...galleryPhotos].sort(
     (a, b) => (b.createdAt || 0) - (a.createdAt || 0),
   );
   const sortedReviews = [...reviews].sort(
@@ -2252,6 +2335,125 @@ export function AdminPanel({
             })
           ) : (
             <div className="em">এখনো কোনো ব্যানার যোগ করা হয়নি</div>
+          )}
+        </>
+      ) : null}
+
+      {/* 7.5. PHOTO GALLERY */}
+      {tab === 'gallery' ? (
+        <>
+          <div className="pn">
+            <h3 style={{marginTop: 0}}>
+              {galleryId
+                ? 'ফটো গ্যালারির ছবি আপডেট করুন'
+                : 'ফটো গ্যালারিতে নতুন ছবি যোগ করুন'}
+            </h3>
+            <p className="br">
+              শোরুম, ডেলিভারি বা ইভেন্টের ছবি যোগ করুন — ওয়েবসাইটের{' '}
+              <b>PHOTO GALLERY</b> ট্যাবে দেখাবে।
+            </p>
+            <form className="sr-form" onSubmit={handleSaveGalleryPhoto}>
+              <div className="ft">
+                <input
+                  value={galleryTitle}
+                  onChange={(e) => setGalleryTitle(e.target.value)}
+                  placeholder="ছবির শিরোনাম (ঐচ্ছিক)"
+                />
+                <input
+                  value={galleryCaption}
+                  onChange={(e) => setGalleryCaption(e.target.value)}
+                  placeholder="ছোট বিবরণ (ঐচ্ছিক)"
+                />
+              </div>
+              <label>
+                ছবি আপলোড করুন
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    if (!f) return;
+                    let d = await compressImage(f, 1200, 'image/jpeg', 0.72);
+                    if (d.length > 200000)
+                      d = await compressImage(f, 900, 'image/jpeg', 0.6);
+                    if (d.length > 220000) {
+                      onToast('ছবির সাইজ অনেক বড় — ছোট ছবি দিন');
+                      e.target.value = '';
+                      return;
+                    }
+                    setGalleryImg(d);
+                  }}
+                />
+              </label>
+              {galleryImg ? (
+                <img
+                  src={galleryImg}
+                  alt=""
+                  style={{
+                    maxWidth: '100%',
+                    maxHeight: 220,
+                    borderRadius: 8,
+                    margin: '6px 0',
+                  }}
+                />
+              ) : null}
+              <div className="row">
+                <button className="btn">
+                  {galleryId ? 'আপডেট করুন' : 'যোগ করুন'}
+                </button>
+                {galleryId ? (
+                  <button
+                    type="button"
+                    className="btn o"
+                    onClick={resetGalleryForm}
+                  >
+                    বাতিল
+                  </button>
+                ) : null}
+              </div>
+            </form>
+          </div>
+
+          {sortedGalleryPhotos.length > 0 ? (
+            <div className="gallery-grid" style={{paddingTop: 4}}>
+              {sortedGalleryPhotos.map((g) => (
+                <div className="pn" key={g.id} style={{marginBottom: 0}}>
+                  <img
+                    src={g.image}
+                    alt={g.title || ''}
+                    style={{
+                      width: '100%',
+                      aspectRatio: '4/3',
+                      objectFit: 'cover',
+                      borderRadius: 10,
+                      marginBottom: 8,
+                    }}
+                  />
+                  <b>{g.title || '(শিরোনাম নেই)'}</b>
+                  {g.caption ? <div className="br">{g.caption}</div> : null}
+                  <div className="row" style={{marginTop: 8}}>
+                    <button
+                      type="button"
+                      className="btn o s"
+                      onClick={() => handleEditGalleryPhoto(g)}
+                    >
+                      এডিট
+                    </button>
+                    <button
+                      type="button"
+                      className="btn s"
+                      onClick={() =>
+                        setConfirmDelete({col: 'gallery', id: g.id})
+                      }
+                    >
+                      ডিলিট
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="em">গ্যালারিতে এখনো কোনো ছবি যোগ করা হয়নি</div>
           )}
         </>
       ) : null}

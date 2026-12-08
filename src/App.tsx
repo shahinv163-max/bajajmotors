@@ -18,6 +18,7 @@ import {
   type Bike,
   type Booking,
   type Camp,
+  type GalleryPhoto,
   type Inquiry,
   type Part,
   type Review,
@@ -58,6 +59,7 @@ function ShowroomApp() {
   const [parts, setParts] = useState<Part[]>([]);
   const [camps, setCamps] = useState<Camp[]>([]);
   const [banners, setBanners] = useState<Banner[]>([]);
+  const [galleryPhotos, setGalleryPhotos] = useState<GalleryPhoto[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [settings, setSettings] = useState<ShowroomSettings>({});
 
@@ -110,6 +112,7 @@ function ShowroomApp() {
       setParts(data.parts);
       setCamps(data.camps);
       setBanners(data.banners);
+      setGalleryPhotos(data.galleryPhotos);
       setReviews(data.reviews);
       setSettings(data.settings);
       setRulesPending(false);
@@ -260,6 +263,7 @@ function ShowroomApp() {
           parts={parts}
           camps={camps}
           banners={banners}
+          galleryPhotos={galleryPhotos}
           reviews={reviews}
           revq={revq}
           settings={settings}
@@ -270,6 +274,7 @@ function ShowroomApp() {
             setParts,
             setCamps,
             setBanners,
+            setGalleryPhotos,
             setReviews,
             setRevq,
             setSettings,
@@ -285,6 +290,7 @@ function ShowroomApp() {
             parts={parts}
             camps={camps}
             banners={banners}
+            galleryPhotos={galleryPhotos}
             reviews={reviews}
             settings={settings}
             selectedBikeFromHeader={selectedBikeFromHeader}

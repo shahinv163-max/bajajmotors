@@ -46,6 +46,15 @@ export interface Banner {
   createdAt: number;
 }
 
+export interface GalleryPhoto {
+  id: string;
+  image: string;
+  title?: string;
+  caption?: string;
+  createdAt: number;
+  source?: 'gallery' | 'banner';
+}
+
 export interface Booking {
   id: string;
   no?: string;
@@ -144,7 +153,7 @@ export interface ShowroomSettings {
   trOn?: '0' | '1';
 }
 
-export type StoreTab = 'motorcycle' | 'parts' | 'service' | 'brta';
+export type StoreTab = 'motorcycle' | 'parts' | 'service' | 'brta' | 'gallery';
 export type AdminTab =
   | 'bikes'
   | 'bookings'
@@ -153,6 +162,7 @@ export type AdminTab =
   | 'parts'
   | 'camps'
   | 'banners'
+  | 'gallery'
   | 'reviews'
   | 'emi'
   | 'brta'
@@ -220,6 +230,7 @@ export const SEC: Record<StoreTab, [string, string]> = {
   parts: ['⚙️', 'SPARE PARTS'],
   service: ['🔧', 'SERVICE'],
   brta: ['📄', 'BRTA DOCUMENT'],
+  gallery: ['🖼️', 'PHOTO GALLERY'],
 };
 
 export const ST: Record<Booking['status'], string> = {

@@ -67,6 +67,18 @@
       },
       "required": ["image", "active", "createdAt"]
     },
+    "GalleryPhoto": {
+      "title": "GalleryPhoto",
+      "description": "Photo displayed in the showroom Photo Gallery tab",
+      "type": "object",
+      "properties": {
+        "image": { "type": "string", "maxLength": 350000 },
+        "title": { "type": "string", "maxLength": 160 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["image", "createdAt"]
+    },
     "Booking": {
       "title": "Booking",
       "description": "Customer bike, spare part, or service booking with optional payment details",
@@ -210,6 +222,10 @@
     "/banners/{bannerId}": {
       "schema": { "$ref": "#/entities/Banner" },
       "description": "Publicly readable promotional banners, writable by admins"
+    },
+    "/gallery/{photoId}": {
+      "schema": { "$ref": "#/entities/GalleryPhoto" },
+      "description": "Publicly readable showroom gallery photos, writable by admins"
     },
     "/bookings/{bookingId}": {
       "schema": { "$ref": "#/entities/Booking" },
