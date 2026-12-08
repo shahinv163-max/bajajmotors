@@ -4,6 +4,7 @@ export interface Bike {
   model: string;
   brand?: string;
   price: number;
+  oldPrice?: number;
   cc?: string;
   mileage?: string;
   color?: string;

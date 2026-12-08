@@ -55,6 +55,40 @@ function formatBrtaLine(text: string): ReactNode {
   });
 }
 
+function BikePriceDisplay({
+  bike,
+  detail,
+}: {
+  bike: Bike;
+  detail?: boolean;
+}) {
+  const hasOffer = Boolean(bike.oldPrice && bike.oldPrice > bike.price);
+  if (!hasOffer || !bike.oldPrice) {
+    return (
+      <div className="pr" style={detail ? {margin: '6px 0'} : undefined}>
+        ৳ {bn(bike.price)}
+      </div>
+    );
+  }
+  const discount = bike.oldPrice - bike.price;
+  return (
+    <div className="pr-box" style={detail ? {margin: '8px 0'} : undefined}>
+      <div className="pr-old-row">
+        <span className="pr-old">
+          আগের দাম: <s>৳ {bn(bike.oldPrice)}</s>
+        </span>
+        <span className="pr-save">🏷️ ৳ {bn(discount)} ছাড়</span>
+      </div>
+      <div className="pr">
+        <span className="pr-cur-label">
+          {detail ? 'বর্তমান দাম (অফার মূল্য):' : 'বর্তমান দাম:'}
+        </span>{' '}
+        ৳ {bn(bike.price)}
+      </div>
+    </div>
+  );
+}
+
 export function Storefront({
   activeTab,
   onSelectTab,
@@ -554,7 +588,7 @@ export function Storefront({
                         {x.brand && x.brand !== x.model ? ` · ${x.brand}` : ''}
                       </span>
                       <h3>{x.name || x.model}</h3>
-                      <div className="pr">৳ {bn(x.price)}</div>
+                      <BikePriceDisplay bike={x} />
                       <div>
                         <span className={`tag ${x.stock === 'no' ? 'no' : 'ok'}`}>
                           {x.stock === 'no' ? 'স্টক শেষ' : 'স্টকে আছে'}
@@ -918,9 +952,7 @@ export function Storefront({
                 ? ` · ${detailBike.brand}`
                 : ''}
             </div>
-            <div className="pr" style={{margin: '6px 0'}}>
-              ৳ {bn(detailBike.price)}
-            </div>
+            <BikePriceDisplay bike={detailBike} detail />
             <div>
               {detailBike.cc ? (
                 <span className="chip">ইঞ্জিন: {detailBike.cc} CC</span>
@@ -1044,9 +1076,13 @@ export function Storefront({
                 target="_blank"
                 rel="noopener noreferrer"
                 href={`https://wa.me/?text=${encodeURIComponent(
-                  `${detailBike.name || detailBike.model} — ৳ ${bn(
-                    detailBike.price,
-                  )}\n${window.location.href.split('#')[0]}`,
+                  `${detailBike.name || detailBike.model} — ${
+                    detailBike.oldPrice && detailBike.oldPrice > detailBike.price
+                      ? `বর্তমান দাম: ৳ ${bn(detailBike.price)} (আগের দাম: ৳ ${bn(
+                          detailBike.oldPrice,
+                        )})`
+                      : `৳ ${bn(detailBike.price)}`
+                  }\n${window.location.href.split('#')[0]}`,
                 )}`}
               >
                 📤 শেয়ার
@@ -1094,7 +1130,20 @@ export function Storefront({
                 placeholder="অতিরিক্ত নোট (ঐচ্ছিক)"
               />
               <div className="pn" style={{margin: '10px 0'}}>
-                <b>বাইকের দাম: ৳ {bn(bookBike.price)}</b>
+                {bookBike.oldPrice && bookBike.oldPrice > bookBike.price ? (
+                  <>
+                    <span className="pr-old">
+                      আগের দাম: <s>৳ {bn(bookBike.oldPrice)}</s>
+                    </span>{' '}
+                    <span className="pr-save">
+                      🏷️ ৳ {bn(bookBike.oldPrice - bookBike.price)} ছাড়
+                    </span>
+                    <br />
+                    <b>বর্তমান দাম: ৳ {bn(bookBike.price)}</b>
+                  </>
+                ) : (
+                  <b>বাইকের দাম: ৳ {bn(bookBike.price)}</b>
+                )}
                 <br />
                 {bKashNumber ? (
                   <>

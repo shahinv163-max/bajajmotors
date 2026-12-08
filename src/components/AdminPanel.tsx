@@ -129,6 +129,7 @@ export function AdminPanel({
   const [newBikeModel, setNewBikeModel] = useState('');
   const [bikeBrand, setBikeBrand] = useState('');
   const [bikePrice, setBikePrice] = useState('');
+  const [bikeOldPrice, setBikeOldPrice] = useState('');
   const [bikeCc, setBikeCc] = useState('');
   const [bikeMileage, setBikeMileage] = useState('');
   const [bikeColor, setBikeColor] = useState('');
@@ -154,6 +155,14 @@ export function AdminPanel({
   const [campBanner, setCampBanner] = useState('');
 
   // Banner form state
+  const [bannerId, setBannerId] = useState('');
+  const [bannerTitle, setBannerTitle] = useState('');
+  const [bannerCaption, setBannerCaption] = useState('');
+  const [bannerBikeId, setBannerBikeId] = useState('');
+  const [bannerActive, setBannerActive] = useState(true);
+  const [bannerCreatedAt, setBannerCreatedAt] = useState<number | undefined>(
+    undefined,
+  );
   const [bannerImg, setBannerImg] = useState('');
 
   // Challan modal state
@@ -277,9 +286,7 @@ export function AdminPanel({
       } else if (code === 'auth/invalid-email') {
         onToast('সঠিক ইমেইল ফরম্যাট দিন');
       } else if (code === 'auth/operation-not-allowed') {
-        onToast(
-          'Firebase Console-এ Email/Password লগইন চালু করা হয়নি',
-        );
+        onToast('ইমেইল ও পাসওয়ার্ড লগইন চালু করা হয়নি');
       } else if (code === 'auth/too-many-requests') {
         onToast('অনেকবার ভুল চেষ্টা হয়েছে — কিছুক্ষণ পর আবার চেষ্টা করুন');
       } else {
@@ -317,7 +324,7 @@ export function AdminPanel({
         <div className="pn">
           <h2 style={{marginTop: 0}}>🔐 অ্যাডমিন লগইন</h2>
           <p className="br" style={{marginTop: -6}}>
-            Firebase Email ও Password দিয়ে অ্যাডমিন প্যানেলে প্রবেশ করুন।
+            ইমেইল ও পাসওয়ার্ড দিয়ে অ্যাডমিন প্যানেলে প্রবেশ করুন।
           </p>
           <form className="sr-form" onSubmit={handleFirebaseLogin}>
             <label>
@@ -366,8 +373,8 @@ export function AdminPanel({
         <div className="pn">
           <h2 style={{marginTop: 0}}>⚠️ অ্যাডমিন অনুমোদন প্রয়োজন</h2>
           <p>
-            আপনি <b>{user.email}</b> হিসেবে Firebase-এ লগইন করেছেন, কিন্তু
-            Firestore-এ এই অ্যাকাউন্টটি অ্যাডমিন হিসেবে যোগ করা নেই।
+            আপনি <b>{user.email}</b> হিসেবে লগইন করেছেন, কিন্তু
+            এই অ্যাকাউন্টটি অ্যাডমিন হিসেবে অনুমোদিত নয়।
           </p>
           <p className="br">
             Firebase Console → Firestore Database-এ গিয়ে <b>admins</b>{' '}
@@ -422,6 +429,7 @@ export function AdminPanel({
     setNewBikeModel('');
     setBikeBrand('');
     setBikePrice('');
+    setBikeOldPrice('');
     setBikeCc('');
     setBikeMileage('');
     setBikeColor('');
@@ -467,6 +475,20 @@ export function AdminPanel({
       return;
     }
 
+    const parsedPrice = Number(bikePrice || 0);
+    const parsedOldPrice = bikeOldPrice.trim()
+      ? Math.round(Number(bikeOldPrice))
+      : undefined;
+    if (
+      parsedOldPrice !== undefined &&
+      (!Number.isFinite(parsedOldPrice) || parsedOldPrice <= parsedPrice)
+    ) {
+      onToast(
+        'আগের দাম বর্তমান দামের চেয়ে বেশি হতে হবে (অফার না থাকলে খালি রাখুন)',
+      );
+      return;
+    }
+
     const parsedOrder = bikeOrder.trim()
       ? Math.max(1, Math.round(Number(bikeOrder)))
       : undefined;
@@ -482,7 +504,8 @@ export function AdminPanel({
         name: bikeName.trim(),
         model: resolvedModel,
         brand: bikeBrand.trim(),
-        price: Number(bikePrice || 0),
+        price: parsedPrice,
+        oldPrice: parsedOldPrice,
         cc: bikeCc.trim(),
         mileage: bikeMileage.trim(),
         color: bikeColor.trim(),
@@ -518,6 +541,7 @@ export function AdminPanel({
     } catch (err) {
       if (isPermissionError(err)) {
         setRulesUpdateBanner(true);
+        window.scrollTo({top: 0, behavior: 'smooth'});
         onToast('Firestore Rules আপডেট করে Publish করা প্রয়োজন');
       } else {
         onToast('সংরক্ষণ করতে সমস্যা হয়েছে');
@@ -533,6 +557,7 @@ export function AdminPanel({
     setNewBikeModel('');
     setBikeBrand(b.brand || '');
     setBikePrice(String(b.price ?? ''));
+    setBikeOldPrice(b.oldPrice && b.oldPrice > 0 ? String(b.oldPrice) : '');
     setBikeCc(b.cc || '');
     setBikeMileage(b.mileage || '');
     setBikeColor(b.color || '');
@@ -685,8 +710,12 @@ export function AdminPanel({
       onUpdateState.setParts((p) => p.filter((x) => x.id !== id));
     if (col === 'camps')
       onUpdateState.setCamps((p) => p.filter((x) => x.id !== id));
-    if (col === 'banners')
+    if (col === 'banners') {
       onUpdateState.setBanners((p) => p.filter((x) => x.id !== id));
+      if (bannerId === id) {
+        resetBannerForm();
+      }
+    }
     if (col === 'reviews')
       onUpdateState.setReviews((p) => p.filter((x) => x.id !== id));
     if (col === 'revq')
@@ -885,25 +914,54 @@ export function AdminPanel({
     onToast('ক্যাম্প যোগ হয়েছে');
   };
 
+  const resetBannerForm = () => {
+    setBannerId('');
+    setBannerTitle('');
+    setBannerCaption('');
+    setBannerBikeId('');
+    setBannerActive(true);
+    setBannerCreatedAt(undefined);
+    setBannerImg('');
+  };
+
+  const handleEditBanner = (b: Banner) => {
+    setBannerId(b.id);
+    setBannerTitle(b.title || '');
+    setBannerCaption(b.caption || '');
+    setBannerBikeId(b.bikeId || '');
+    setBannerActive(b.active !== false);
+    setBannerCreatedAt(b.createdAt);
+    setBannerImg(b.image || '');
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  };
+
   const handleSaveBanner = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     if (!bannerImg) {
       onToast('ব্যানার বা পোস্টারের ছবি আপলোড করুন');
       return;
     }
-    const form = e.currentTarget;
-    const fd = new FormData(form);
-    const saved = await saveBanner({
-      image: bannerImg,
-      title: String(fd.get('title') || ''),
-      caption: String(fd.get('caption') || ''),
-      bikeId: String(fd.get('bikeId') || ''),
-      active: true,
-    });
-    onUpdateState.setBanners((prev) => [...prev, saved]);
-    form.reset();
-    setBannerImg('');
-    onToast('ব্যানার যোগ হয়েছে');
+    const isEditing = Boolean(bannerId);
+    try {
+      const saved = await saveBanner({
+        id: bannerId || undefined,
+        image: bannerImg,
+        title: bannerTitle,
+        caption: bannerCaption,
+        bikeId: bannerBikeId,
+        active: isEditing ? bannerActive : true,
+        createdAt: isEditing ? bannerCreatedAt : undefined,
+      });
+      onUpdateState.setBanners((prev) =>
+        isEditing
+          ? prev.map((x) => (x.id === saved.id ? saved : x))
+          : [...prev, saved],
+      );
+      resetBannerForm();
+      onToast(isEditing ? 'ব্যানার আপডেট হয়েছে' : 'ব্যানার যোগ হয়েছে');
+    } catch {
+      onToast('ব্যানার সংরক্ষণ করতে সমস্যা হয়েছে');
+    }
   };
 
   const handleSaveEmiSettings = async (e: FormEvent<HTMLFormElement>) => {
@@ -970,7 +1028,7 @@ export function AdminPanel({
     const n1 = String(fd.get('n1') || '');
     const n2 = String(fd.get('n2') || '');
     if (n1.length < 6) {
-      onToast('Firebase পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
+      onToast('পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে');
       return;
     }
     if (n1 !== n2) {
@@ -983,7 +1041,7 @@ export function AdminPanel({
       await reauthenticateWithCredential(user, cred);
       await updatePassword(user, n1);
       form.reset();
-      onToast('Firebase পাসওয়ার্ড পরিবর্তন হয়েছে');
+      onToast('পাসওয়ার্ড পরিবর্তন হয়েছে');
     } catch {
       onToast('বর্তমান পাসওয়ার্ড ভুল বা পুনরায় লগইন প্রয়োজন');
     }
@@ -1085,6 +1143,14 @@ export function AdminPanel({
             >
               📋 Firestore Rules কপি করুন
             </button>
+            <a
+              className="btn o s"
+              href="https://console.firebase.google.com/project/bjaja-motors/firestore/rules"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              🔗 Firebase Rules খুলুন
+            </a>
             <button
               type="button"
               className="btn o s"
@@ -1151,13 +1217,27 @@ export function AdminPanel({
                   onChange={(e) => setBikeBrand(e.target.value)}
                   placeholder="ব্র্যান্ড (ঐচ্ছিক)"
                 />
-                <input
-                  type="number"
-                  value={bikePrice}
-                  onChange={(e) => setBikePrice(e.target.value)}
-                  placeholder="দাম (৳)"
-                  required
-                />
+                <label>
+                  বর্তমান / অফার দাম (৳) *
+                  <input
+                    type="number"
+                    min={0}
+                    value={bikePrice}
+                    onChange={(e) => setBikePrice(e.target.value)}
+                    placeholder="বর্তমান দাম (যেমন: 345100)"
+                    required
+                  />
+                </label>
+                <label>
+                  আগের দাম (৳) — অফার থাকলে দিন (ঐচ্ছিক)
+                  <input
+                    type="number"
+                    min={0}
+                    value={bikeOldPrice}
+                    onChange={(e) => setBikeOldPrice(e.target.value)}
+                    placeholder="আগের দাম (যেমন: 365100, না থাকলে খালি)"
+                  />
+                </label>
                 <input
                   value={bikeCc}
                   onChange={(e) => setBikeCc(e.target.value)}
@@ -1181,6 +1261,21 @@ export function AdminPanel({
                   placeholder="সিরিয়াল (১ দিলে প্রথমে, খালি রাখলে শেষে)"
                 />
               </div>
+
+              {bikeOldPrice.trim() && Number(bikePrice || 0) >= 0 ? (
+                Number(bikeOldPrice) > Number(bikePrice || 0) ? (
+                  <div className="br" style={{color: 'var(--ok)', fontWeight: 600}}>
+                    🏷️ অফার প্রিভিউ: আগের দাম{' '}
+                    <s>৳ {bn(Number(bikeOldPrice))}</s> → বর্তমান দাম{' '}
+                    <b>৳ {bn(Number(bikePrice || 0))}</b> (ছাড় ৳{' '}
+                    {bn(Number(bikeOldPrice) - Number(bikePrice || 0))})
+                  </div>
+                ) : (
+                  <div className="br" style={{color: 'var(--ac)'}}>
+                    ⚠️ আগের দাম বর্তমান দামের চেয়ে বেশি হতে হবে।
+                  </div>
+                )
+              ) : null}
 
               <textarea
                 rows={4}
@@ -1395,7 +1490,15 @@ export function AdminPanel({
                             : ''}
                         </span>
                       </td>
-                      <td>৳ {bn(b.price)}</td>
+                      <td>
+                        <div>৳ {bn(b.price)}</div>
+                        {b.oldPrice && b.oldPrice > b.price ? (
+                          <div className="br">
+                            আগের: <s>৳ {bn(b.oldPrice)}</s> · ছাড় ৳{' '}
+                            {bn(b.oldPrice - b.price)}
+                          </div>
+                        ) : null}
+                      </td>
                       <td>{b.stock === 'no' ? 'শেষ' : 'আছে'}</td>
                       <td>
                         <button
@@ -2001,7 +2104,9 @@ export function AdminPanel({
         <>
           <div className="pn">
             <h3 style={{marginTop: 0}}>
-              নতুন ব্যানার / পোস্টার / বিজ্ঞাপন যোগ করুন
+              {bannerId
+                ? 'ব্যানার / পোস্টার আপডেট করুন'
+                : 'নতুন ব্যানার / পোস্টার / বিজ্ঞাপন যোগ করুন'}
             </h3>
             <p className="br">
               নতুন মোটরসাইকেল এলে এখানে পোস্টার দিন — MOTORCYCLE পেজের উপরে
@@ -2011,14 +2116,19 @@ export function AdminPanel({
             <form className="sr-form" onSubmit={handleSaveBanner}>
               <div className="ft">
                 <input
-                  name="title"
+                  value={bannerTitle}
+                  onChange={(e) => setBannerTitle(e.target.value)}
                   placeholder="শিরোনাম (যেমন: নতুন বাইক এসেছে!)"
                 />
                 <input
-                  name="caption"
+                  value={bannerCaption}
+                  onChange={(e) => setBannerCaption(e.target.value)}
                   placeholder="ছোট লেখা বা অফার (ঐচ্ছিক)"
                 />
-                <select name="bikeId">
+                <select
+                  value={bannerBikeId}
+                  onChange={(e) => setBannerBikeId(e.target.value)}
+                >
                   <option value="">কোনো বাইকের সাথে লিংক নয়</option>
                   {bikes.map((b) => (
                     <option key={b.id} value={b.id}>
@@ -2060,7 +2170,18 @@ export function AdminPanel({
                 />
               ) : null}
               <div className="row">
-                <button className="btn">যোগ করুন</button>
+                <button className="btn">
+                  {bannerId ? 'আপডেট করুন' : 'যোগ করুন'}
+                </button>
+                {bannerId ? (
+                  <button
+                    type="button"
+                    className="btn o"
+                    onClick={resetBannerForm}
+                  >
+                    বাতিল
+                  </button>
+                ) : null}
               </div>
             </form>
           </div>
@@ -2094,6 +2215,13 @@ export function AdminPanel({
                     </div>
                   ) : null}
                   <div className="row" style={{marginTop: 8}}>
+                    <button
+                      type="button"
+                      className="btn o s"
+                      onClick={() => handleEditBanner(b)}
+                    >
+                      এডিট
+                    </button>
                     <button
                       type="button"
                       className="btn o s"
@@ -2682,7 +2810,7 @@ export function AdminPanel({
           </div>
 
           <div className="pn">
-            <h3 style={{marginTop: 0}}>🔒 পাসওয়ার্ড পরিবর্তন (Firebase Auth)</h3>
+            <h3 style={{marginTop: 0}}>🔒 পাসওয়ার্ড পরিবর্তন</h3>
             <form className="sr-form" onSubmit={handleFirebasePasswordChange}>
               <div className="ft">
                 <input

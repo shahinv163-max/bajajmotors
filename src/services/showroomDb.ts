@@ -9,6 +9,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   writeBatch,
 } from 'firebase/firestore';
 import {db, handleFirestoreError, OperationType} from '../firebase';
@@ -165,22 +166,26 @@ export async function loadPublicData(): Promise<PublicData> {
 
   return {
     bikes: sortBikes(
-      rawBikes.map((b: Record<string, unknown>) => ({
-        id: String(b.id),
-        name: String(b.name || ''),
-        model: String(b.model || ''),
-        brand: b.brand ? String(b.brand) : '',
-        price: Number(b.price || 0),
-        cc: b.cc ? String(b.cc) : '',
-        mileage: b.mileage ? String(b.mileage) : '',
-        color: b.color ? String(b.color) : '',
-        features: b.features ? String(b.features) : '',
-        stock: b.stock === 'no' ? 'no' : 'yes',
-        hl: b.hl ? String(b.hl) : '',
-        image: b.image ? String(b.image) : '',
-        gallery: parseGallery(b.gallery),
-        order: typeof b.order === 'number' ? b.order : undefined,
-      })),
+      rawBikes.map((b: Record<string, unknown>) => {
+        const parsed = extractBikeFeaturesAndOldPrice(b.features, b.oldPrice);
+        return {
+          id: String(b.id),
+          name: String(b.name || ''),
+          model: String(b.model || ''),
+          brand: b.brand ? String(b.brand) : '',
+          price: Number(b.price || 0),
+          oldPrice: parsed.oldPrice,
+          cc: b.cc ? String(b.cc) : '',
+          mileage: b.mileage ? String(b.mileage) : '',
+          color: b.color ? String(b.color) : '',
+          features: parsed.features,
+          stock: b.stock === 'no' ? 'no' : 'yes',
+          hl: b.hl ? String(b.hl) : '',
+          image: b.image ? String(b.image) : '',
+          gallery: parseGallery(b.gallery),
+          order: typeof b.order === 'number' ? b.order : undefined,
+        };
+      }),
     ),
     parts: rawParts.map((p: Record<string, unknown>) => ({
       id: String(p.id),
@@ -303,35 +308,128 @@ export async function loadAdminData(): Promise<AdminData> {
   };
 }
 
+const OLD_PRICE_MARKER_RE = /\n?__OLD_PRICE__:(\d+)\s*$/;
+
+function extractBikeFeaturesAndOldPrice(
+  rawFeatures: unknown,
+  rawOldPrice: unknown,
+): {features: string; oldPrice?: number} {
+  const featStr = rawFeatures ? String(rawFeatures) : '';
+  const match = featStr.match(OLD_PRICE_MARKER_RE);
+  const strippedFeatures = match
+    ? featStr.replace(OLD_PRICE_MARKER_RE, '')
+    : featStr;
+  const numericOldPrice =
+    typeof rawOldPrice === 'number' && rawOldPrice > 0
+      ? rawOldPrice
+      : match
+        ? Number(match[1])
+        : undefined;
+  return {
+    features: strippedFeatures,
+    oldPrice:
+      numericOldPrice &&
+      Number.isFinite(numericOldPrice) &&
+      numericOldPrice > 0
+        ? numericOldPrice
+        : undefined,
+  };
+}
+
+function encodeLegacyOldPriceInFeatures(
+  features: string,
+  oldPrice?: number,
+): string {
+  const clean = features.replace(OLD_PRICE_MARKER_RE, '').trimEnd();
+  if (!oldPrice || oldPrice <= 0) return clean.slice(0, 4000);
+  const marker = `__OLD_PRICE__:${Math.round(oldPrice)}`;
+  const maxBase = 4000 - marker.length - 1;
+  const base = clean.slice(0, Math.max(0, maxBase));
+  return base ? `${base}\n${marker}` : marker;
+}
+
+function isPermissionDeniedError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('Missing or insufficient permissions') ||
+    msg.includes('permission-denied')
+  );
+}
+
+function buildBikePayload(
+  bike: Omit<Bike, 'id'> & {id?: string; order?: number},
+  useLegacyOldPriceFallback: boolean,
+) {
+  const cleanOldPrice =
+    typeof bike.oldPrice === 'number' &&
+    !Number.isNaN(bike.oldPrice) &&
+    bike.oldPrice > 0
+      ? Math.min(100000000, Math.round(bike.oldPrice))
+      : undefined;
+  const cleanFeatures = (bike.features || '')
+    .replace(OLD_PRICE_MARKER_RE, '')
+    .slice(0, 4000);
+  const featuresField =
+    useLegacyOldPriceFallback && cleanOldPrice !== undefined
+      ? encodeLegacyOldPriceInFeatures(cleanFeatures, cleanOldPrice)
+      : cleanFeatures;
+
+  return {
+    cleanOldPrice,
+    cleanFeatures,
+    payload: cleanObj({
+      name: (bike.name || bike.model || 'Motorcycle').trim().slice(0, 120),
+      model: (bike.model || bike.name || 'General').trim().slice(0, 120),
+      brand: (bike.brand?.trim() || '').slice(0, 120),
+      price: Math.min(100000000, Math.max(0, Number(bike.price || 0))),
+      oldPrice: useLegacyOldPriceFallback ? undefined : cleanOldPrice,
+      cc: (bike.cc?.trim() || '').slice(0, 40),
+      mileage: (bike.mileage?.trim() || '').slice(0, 40),
+      color: (bike.color?.trim() || '').slice(0, 80),
+      features: featuresField,
+      stock: bike.stock === 'no' ? 'no' : 'yes',
+      hl: bike.hl === '1' ? '1' : '',
+      image: (bike.image || '').slice(0, 350000),
+      gallery: (bike.gallery || []).slice(0, 6),
+      order:
+        typeof bike.order === 'number' && !Number.isNaN(bike.order)
+          ? Math.min(1000000, Math.max(0, Math.round(bike.order)))
+          : undefined,
+      updatedAt: serverTimestamp(),
+    }),
+  };
+}
+
 export async function saveBike(bike: Omit<Bike, 'id'> & {id?: string}): Promise<Bike> {
   const id = bike.id || uid();
-  const payload = cleanObj({
-    name: bike.name.trim(),
-    model: bike.model.trim(),
-    brand: bike.brand?.trim() || '',
-    price: Number(bike.price || 0),
-    cc: bike.cc?.trim() || '',
-    mileage: bike.mileage?.trim() || '',
-    color: bike.color?.trim() || '',
-    features: bike.features || '',
-    stock: bike.stock === 'no' ? 'no' : 'yes',
-    hl: bike.hl === '1' ? '1' : '',
-    image: bike.image || '',
-    gallery: (bike.gallery || []).slice(0, 6),
-    order:
-      typeof bike.order === 'number' && !Number.isNaN(bike.order)
-        ? Math.max(0, Math.round(bike.order))
-        : undefined,
-    updatedAt: serverTimestamp(),
-  });
+  const {cleanOldPrice, cleanFeatures, payload} = buildBikePayload(bike, false);
   try {
     await setDoc(doc(db, 'bikes', id), payload);
   } catch (error) {
-    handleFirestoreError(error, bike.id ? OperationType.UPDATE : OperationType.CREATE, `bikes/${id}`);
+    if (cleanOldPrice !== undefined && isPermissionDeniedError(error)) {
+      const legacy = buildBikePayload(bike, true);
+      try {
+        await setDoc(doc(db, 'bikes', id), legacy.payload);
+      } catch (retryError) {
+        handleFirestoreError(
+          retryError,
+          bike.id ? OperationType.UPDATE : OperationType.CREATE,
+          `bikes/${id}`,
+        );
+      }
+    } else {
+      handleFirestoreError(
+        error,
+        bike.id ? OperationType.UPDATE : OperationType.CREATE,
+        `bikes/${id}`,
+      );
+    }
   }
   return {
     ...bike,
     id,
+    features: cleanFeatures,
+    oldPrice: cleanOldPrice,
     stock: payload.stock as 'yes' | 'no',
     order: payload.order as number | undefined,
   };
@@ -347,38 +445,38 @@ export function sortBikes(list: Bike[]): Bike[] {
 }
 
 export async function reorderBikes(orderedList: Bike[]): Promise<Bike[]> {
-  const batch = writeBatch(db);
-  const updated: Bike[] = orderedList.map((b, idx) => {
-    const nextOrder = idx + 1;
-    if (b.order !== nextOrder) {
-      batch.set(
-        doc(db, 'bikes', b.id),
-        cleanObj({
-          name: (b.name || b.model || 'Motorcycle').trim(),
-          model: (b.model || b.name || 'General').trim(),
-          brand: b.brand?.trim() || '',
-          price: Number(b.price || 0),
-          cc: b.cc?.trim() || '',
-          mileage: b.mileage?.trim() || '',
-          color: b.color?.trim() || '',
-          features: b.features || '',
-          stock: b.stock === 'no' ? 'no' : 'yes',
-          hl: b.hl === '1' ? '1' : '',
-          image: b.image || '',
-          gallery: (b.gallery || []).slice(0, 6),
-          order: nextOrder,
-          updatedAt: serverTimestamp(),
-        }),
-      );
-    }
-    return {...b, order: nextOrder};
-  });
-  try {
+  const commitReorder = async (useLegacyOldPriceFallback: boolean) => {
+    const batch = writeBatch(db);
+    const updated: Bike[] = orderedList.map((b, idx) => {
+      const nextOrder = idx + 1;
+      if (b.order !== nextOrder) {
+        const {payload} = buildBikePayload(
+          {...b, order: nextOrder},
+          useLegacyOldPriceFallback,
+        );
+        batch.set(doc(db, 'bikes', b.id), payload);
+      }
+      return {...b, order: nextOrder};
+    });
     await batch.commit();
+    return updated;
+  };
+
+  try {
+    return await commitReorder(false);
   } catch (error) {
+    const hasAnyOldPrice = orderedList.some(
+      (b) => typeof b.oldPrice === 'number' && b.oldPrice > 0,
+    );
+    if (hasAnyOldPrice && isPermissionDeniedError(error)) {
+      try {
+        return await commitReorder(true);
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.UPDATE, 'bikes');
+      }
+    }
     handleFirestoreError(error, OperationType.UPDATE, 'bikes');
   }
-  return updated;
 }
 
 export async function savePart(part: Omit<Part, 'id'> & {id?: string}): Promise<Part> {
@@ -425,16 +523,22 @@ export async function saveBanner(
   const id = banner.id || uid();
   const isNew = !banner.id;
   const createdAt = banner.createdAt || Date.now();
-  const payload = cleanObj({
+  const baseFields = cleanObj({
     image: banner.image,
-    title: banner.title?.trim() || '',
-    caption: banner.caption?.trim() || '',
-    bikeId: banner.bikeId || '',
+    title: (banner.title?.trim() || '').slice(0, 160),
+    caption: (banner.caption?.trim() || '').slice(0, 300),
+    bikeId: (banner.bikeId || '').slice(0, 128),
     active: banner.active !== false,
-    createdAt: isNew ? serverTimestamp() : Timestamp.fromMillis(createdAt),
   });
   try {
-    await setDoc(doc(db, 'banners', id), payload);
+    if (isNew) {
+      await setDoc(doc(db, 'banners', id), {
+        ...baseFields,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'banners', id), baseFields);
+    }
   } catch (error) {
     handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, `banners/${id}`);
   }

@@ -9,6 +9,7 @@
         "model": { "type": "string", "maxLength": 120 },
         "brand": { "type": "string", "maxLength": 120 },
         "price": { "type": "number" },
+        "oldPrice": { "type": "number" },
         "cc": { "type": "string", "maxLength": 40 },
         "mileage": { "type": "string", "maxLength": 40 },
         "color": { "type": "string", "maxLength": 80 },

@@ -3,13 +3,23 @@ import {getAuth} from 'firebase/auth';
 import {doc, getDocFromServer, getFirestore} from 'firebase/firestore';
 
 const firebaseConfig = {
-  apiKey: 'AIzaSyBQK4Z2jR_xfjYOg13icrwKLFv-sIHKNco',
-  authDomain: 'bjaja-motors.firebaseapp.com',
-  projectId: 'bjaja-motors',
-  storageBucket: 'bjaja-motors.firebasestorage.app',
-  messagingSenderId: '281580969401',
-  appId: '1:281580969401:web:089358633964c8ebebaa68',
-  measurementId: 'G-P23MG5K63X',
+  apiKey:
+    import.meta.env.VITE_FIREBASE_API_KEY ||
+    'AIzaSyBQK4Z2jR_xfjYOg13icrwKLFv-sIHKNco',
+  authDomain:
+    import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ||
+    'bjaja-motors.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'bjaja-motors',
+  storageBucket:
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ||
+    'bjaja-motors.firebasestorage.app',
+  messagingSenderId:
+    import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '281580969401',
+  appId:
+    import.meta.env.VITE_FIREBASE_APP_ID ||
+    '1:281580969401:web:089358633964c8ebebaa68',
+  measurementId:
+    import.meta.env.VITE_FIREBASE_MEASUREMENT_ID || 'G-P23MG5K63X',
 };
 
 const app = initializeApp(firebaseConfig);
